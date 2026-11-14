@@ -122,6 +122,9 @@ export const api = {
       base: string;
       strict_security?: boolean;
       cli_relaxed?: boolean;
+      session_protected?: boolean;
+      line_restored?: boolean;
+      session_warning?: string | null;
     }>("app_boot"),
   securitySet: (strict: boolean) => call<boolean>("security_set", { strict }),
   login: (username: string, password: string) =>
@@ -132,8 +135,8 @@ export const api = {
   me: () => call<User>("api_me"),
 
   feed: (page = 1, size = 20) => call<Paged<VideoCard>>("api_feed", { page, size }),
-  topics: () => call<{ items: TopicCard[] }>("api_topics"),
-  topic: (slug: string) => call<TopicDetail>("api_topic", { slug }),
+  topics: (page = 1, size = 20) => call<Paged<TopicCard>>("api_topics", { page, size }),
+  topic: (slug: string, page = 1, size = 20) => call<TopicDetail>("api_topic", { slug, page, size }),
   tags: () => call<{ categories: TagGroup[] }>("api_tags"),
   tagVideos: (tag: string, page = 1, size = 20) =>
     call<Paged<VideoCard>>("api_tag_videos", { tag, page, size }),

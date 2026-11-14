@@ -11,6 +11,7 @@
     "test:playback": "node scripts/test-playback.mjs",
     "test:api-loading": "node scripts/test-api-loading.mjs",
     "test:channel-pagination": "node scripts/test-channel-pagination.mjs",
+    "test:profile-pagination": "node scripts/test-profile-pagination.mjs",
     "test:mobile-layout": "node scripts/test-mobile-layout.mjs",
     "test:ios-ui": "node scripts/test-ios-ui.mjs",
     "test:ios-icons": "node scripts/test-ios-icons.mjs",

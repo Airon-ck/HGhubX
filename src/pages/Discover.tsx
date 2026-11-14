@@ -2,7 +2,7 @@ import { Button, Surface } from "../components/ios/controls";
 import { Loader } from "../components/ios/effects";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, fmt } from "../api";
-import type { TopicCard, TagGroup, VideoCard } from "../types";
+import type { Pagination, TopicCard, TagGroup, VideoCard } from "../types";
 import { useStore } from "../store";
 import { Masonry } from "../components/cards";
 import { InplaceSearch } from "../components/InplaceSearch";
@@ -12,24 +12,124 @@ import { IBack, IGrid, IGlobe, IRefresh, ISearch } from "../icons";
 const TopicIcon = IGrid;
 const TagIcon = IGlobe;
 
+type BrowsePage<T> = { items: T[]; pagination?: Pagination; topic?: TopicCard; related?: TopicCard[] };
+type BrowseState<T> = { items: T[]; page: number; pages: number; loading: boolean; err: string; response?: BrowsePage<T> };
+
+// 三种列表共用请求生命周期，避免刷新、换栏目或切线路后混入旧响应。
+function useBrowsePages<T extends { id: number }>(identity: string, fetchPage: (page: number) => Promise<BrowsePage<T>>) {
+  const { lineEpoch, toast } = useStore();
+  const key = `${lineEpoch}:${identity}`;
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const fetchRef = useRef(fetchPage);
+  fetchRef.current = fetchPage;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const initial: BrowseState<T> = { items: [], page: 0, pages: 1, loading: true, err: "" };
+  const [state, setState] = useState(initial);
+  const current = useRef(state);
+  const version = useRef(0);
+  const busy = useRef(false);
+  const failed = useRef<{ page: number; replace: boolean } | null>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const publish = useCallback((patch: Partial<BrowseState<T>>) => {
+    current.current = { ...current.current, ...patch };
+    setState(current.current);
+  }, []);
+
+  const run = useCallback(async (page: number, replace: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    const request = ++version.current;
+    const requestKey = keyRef.current;
+    const alive = () => request === version.current && requestKey === keyRef.current;
+    publish({ loading: true, err: "" });
+    try {
+      const response = await fetchRef.current(page);
+      if (!alive()) return;
+      if (!response || !Array.isArray(response.items) || response.items.some(item => !item || !Number.isFinite(item.id))) {
+        throw new Error("列表数据不可用，请重试");
+      }
+      const pagination = response.pagination;
+      if (pagination && (pagination.page !== page || !Number.isInteger(pagination.pages) || pagination.pages < 0 ||
+        (pagination.pages < page && !(page === 1 && pagination.pages === 0 && !response.items.length)))) {
+        throw new Error("服务器返回的页码异常，请重试或切换线路");
+      }
+      const pages = pagination ? Math.max(page, pagination.pages) : page;
+      const base = replace ? [] : current.current.items;
+      const seen = new Set(base.map(item => item.id));
+      const additions = response.items.filter(item => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      if ((!replace && !additions.length && response.items.length > 0) || (!response.items.length && page < pages)) {
+        throw new Error("这一页没有返回新的内容，请重试或切换线路");
+      }
+      failed.current = null;
+      publish({ items: [...base, ...additions], page, pages, response });
+    } catch (error) {
+      if (!alive()) return;
+      const message = error instanceof Error ? error.message : "加载失败，请重试";
+      failed.current = { page, replace };
+      publish({ err: message });
+      toastRef.current(message, "info");
+    } finally {
+      if (alive()) {
+        busy.current = false;
+        publish({ loading: false });
+      }
+    }
+  }, [publish]);
+
+  const loadMore = useCallback(() => {
+    const { page, pages, err } = current.current;
+    if (!err && page < pages) void run(page + 1, false);
+  }, [run]);
+  const retry = useCallback(() => {
+    const attempt = failed.current;
+    if (attempt) void run(attempt.page, attempt.replace);
+  }, [run]);
+  const refresh = useCallback(() => { void run(1, true); }, [run]);
+
+  useEffect(() => {
+    failed.current = null;
+    publish({ items: [], page: 0, pages: 1, loading: true, err: "", response: undefined });
+    void run(1, true);
+    return () => { version.current++; busy.current = false; };
+  }, [key, publish, run]);
+  useEffect(() => {
+    const element = sentinel.current;
+    if (!element || state.loading || state.err || state.page >= state.pages) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadMore();
+    }, { rootMargin: "600px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [key, state.loading, state.err, state.page, state.pages, loadMore]);
+  return { ...state, sentinel, loadMore, retry, refresh };
+}
+
+function BrowseFooter({ loading, err, count, hasMore, onMore, onRetry }: {
+  loading: boolean; err: string; count: number; hasMore: boolean; onMore: () => void; onRetry: () => void;
+}) {
+  if (loading) return count > 0 ? <div className="flex justify-center py-3"><Loader className="w-6 h-6 spinner" /></div> : null;
+  if (err) return count > 0 ? <div className="py-3 text-center">
+    <p role="status" className="text-[12px] text-mut mb-2">{err}</p>
+    <Button onClick={onRetry} className="px-4 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on">重试</Button>
+  </div> : null;
+  if (hasMore) return <div className="flex justify-center py-3">
+    <Button onClick={onMore} className="px-4 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on">加载更多</Button>
+  </div>;
+  return count > 0 ? <div className="text-center text-[12px] text-dim py-3">— 已经到底啦 —</div> : null;
+}
+
 /* ================= 专题列表页 ================= */
 export function TopicsPage({ onBack, wide }: { onBack: () => void; wide: boolean }) {
-  const { push, toast } = useStore();
+  const { push } = useStore();
   const [searching, setSearching] = useState(false);
-  const [items, setItems] = useState<TopicCard[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setErr("");
-    api.topics()
-      .then((r) => setItems(r?.items || []))
-      .catch((e) => { setErr((e as Error).message || "加载失败"); toast((e as Error).message || "加载失败", "info"); })
-      .finally(() => setLoading(false));
-  }, [toast]);
-
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  const { items, loading, err, page, pages, sentinel, loadMore, retry, refresh } =
+    useBrowsePages<TopicCard>("topics", page => api.topics(page, 20));
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
@@ -39,15 +139,15 @@ export function TopicsPage({ onBack, wide }: { onBack: () => void; wide: boolean
           <span className="text-[17px] font-bold text-on">专题</span>
           <span className="text-[12px] text-mut">{items.length} 个专辑</span>
           <Button onClick={() => setSearching(true)} aria-label="搜索短剧" className="ml-auto w-9 h-9 rounded-full flex items-center justify-center text-on hover:bg-s3 pressable"><ISearch size={19} /></Button>
-          <Button aria-label="刷新" onClick={load} className="w-9 h-9 rounded-full flex items-center justify-center text-mut hover:bg-s3 pressable"><IRefresh size={16} /></Button>
+          <Button aria-label="刷新" onClick={refresh} disabled={loading} className="w-9 h-9 rounded-full flex items-center justify-center text-mut hover:bg-s3 pressable"><IRefresh size={16} /></Button>
         </div>
       </div>
 
       <div className="flex-1 scroll-y px-4 pt-3 pb-8">
-        {loading ? (
+        {loading && !items.length ? (
           <div className="flex justify-center py-12"><Loader className="w-8 h-8 spinner" /></div>
         ) : err && !items.length ? (
-          <Empty icon={<TopicIcon size={26} />} title="专题加载失败" sub={err} action="重试" onAction={load} />
+          <Empty icon={<TopicIcon size={26} />} title="专题加载失败" sub={err} action="重试" onAction={retry} />
         ) : items.length ? (
           <div className="grid grid-cols-2 gap-3">
             {items.map((t) => (
@@ -70,6 +170,8 @@ export function TopicsPage({ onBack, wide }: { onBack: () => void; wide: boolean
         ) : (
           <Empty icon={<TopicIcon size={26} />} title="暂无专题" />
         )}
+        <div ref={sentinel} className="h-8" />
+        <BrowseFooter loading={loading} err={err} count={items.length} hasMore={page < pages} onMore={loadMore} onRetry={retry} />
         {wide && <div className="h-2" />}
       </div>
       {searching && <InplaceSearch kind="video" wide={wide} onClose={() => setSearching(false)} onOpenVideo={(v, list) => push({ kind: "feed", videoIds: list.map((x) => x.id), index: list.findIndex((x) => x.id === v.id), title: "搜索 · 专题" })} />}
@@ -79,44 +181,16 @@ export function TopicsPage({ onBack, wide }: { onBack: () => void; wide: boolean
 
 /* ================= 专题详情页 ================= */
 export function TopicPage({ slug, name, onBack, wide }: { slug: string; name: string; onBack: () => void; wide: boolean }) {
-  const { push, toast } = useStore();
+  const { push } = useStore();
   const [searching, setSearching] = useState(false);
-  const [topic, setTopic] = useState<TopicCard | null>(null);
-  const [related, setRelated] = useState<TopicCard[]>([]);
-  const [videos, setVideos] = useState<VideoCard[]>([]);
-  const [page, setPage] = useState(0);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
-  const busy = useRef(false);
-  const sentinel = useRef<HTMLDivElement>(null);
-
-  const loadMore = useCallback(async () => {
-    if (busy.current || page >= pages) return;
-    busy.current = true;
-    setLoading(true);
-    try {
-      const res = await api.topic(slug);
-      setTopic(res?.topic || null);
-      setRelated(res?.related || []);
-      const next = page + 1;
-      const items = res?.videos?.items || [];
-      const pag = res?.videos?.pagination;
-      // 详情接口只回第一页；后续页用 /api/videos/tag 无法等价，先只支持第一页内的分页翻取
-      setVideos(items);
-      setPage(pag?.page || next);
-      setPages(pag?.pages || 1);
-      setErr("");
-    } catch (e) {
-      setErr((e as Error).message || "加载失败");
-      toast((e as Error).message || "加载失败", "info");
-    } finally {
-      busy.current = false;
-      setLoading(false);
-    }
-  }, [page, pages, slug, toast]);
-
-  useEffect(() => { loadMore(); /* eslint-disable-next-line */ }, []);
+  const { items: videos, response, loading, err, page, pages, sentinel, loadMore, retry } =
+    useBrowsePages<VideoCard>(`topic:${slug}`, async page => {
+      const result = await api.topic(slug, page, 20);
+      if (!result?.videos) throw new Error("专题内容暂不可用，请重试");
+      return { ...result.videos, topic: result.topic, related: result.related };
+    });
+  const topic = response?.topic;
+  const related = response?.related || [];
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
@@ -154,15 +228,14 @@ export function TopicPage({ slug, name, onBack, wide }: { slug: string; name: st
         {loading && !videos.length ? (
           <div className="flex justify-center py-12"><Loader className="w-8 h-8 spinner" /></div>
         ) : err && !videos.length ? (
-          <Empty icon={<TopicIcon size={26} />} title="加载失败" sub={err} action="重试" onAction={loadMore} />
+          <Empty icon={<TopicIcon size={26} />} title="加载失败" sub={err} action="重试" onAction={retry} />
         ) : videos.length ? (
           <Masonry videos={videos} wide={wide} onOpen={(v) => push({ kind: "feed", videoIds: videos.map((x) => x.id), index: videos.findIndex((x) => x.id === v.id), title: topic?.title || name })} />
         ) : (
           <Empty icon={<TopicIcon size={26} />} title="暂无内容" />
         )}
         <div ref={sentinel} className="h-8" />
-        {loading && videos.length > 0 && <div className="flex justify-center py-3"><Loader className="w-6 h-6 spinner" /></div>}
-        {!loading && videos.length > 0 && page >= pages && <div className="text-center text-[12px] text-dim py-3">— 已经到底啦 —</div>}
+        <BrowseFooter loading={loading} err={err} count={videos.length} hasMore={page < pages} onMore={loadMore} onRetry={retry} />
         {wide && <div className="h-2" />}
       </div>
       {searching && <InplaceSearch kind="video" wide={wide} onClose={() => setSearching(false)} onOpenVideo={(v, list) => push({ kind: "feed", videoIds: list.map((x) => x.id), index: list.findIndex((x) => x.id === v.id), title: topic?.title || name })} />}
@@ -235,49 +308,10 @@ export function TagsPage({ onBack, wide }: { onBack: () => void; wide: boolean }
 
 /* ================= 标签视频页 ================= */
 export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string; onBack: () => void; wide: boolean }) {
-  const { push, toast } = useStore();
+  const { push } = useStore();
   const [searching, setSearching] = useState(false);
-  const [items, setItems] = useState<VideoCard[]>([]);
-  const [page, setPage] = useState(0);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState("");
-  const busy = useRef(false);
-  const sentinel = useRef<HTMLDivElement>(null);
-
-  const loadMore = useCallback(async () => {
-    if (busy.current || page >= pages) return;
-    busy.current = true;
-    setLoading(true);
-    try {
-      const next = page + 1;
-      const res = await api.tagVideos(tag, next, 20);
-      setItems((prev) => {
-        const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...(res?.items || []).filter((x) => !seen.has(x.id))];
-      });
-      setPage(next);
-      setPages(res?.pagination?.pages || next);
-      setErr("");
-    } catch (e) {
-      setErr((e as Error).message || "加载失败");
-      toast((e as Error).message || "加载失败", "info");
-    } finally {
-      busy.current = false;
-      setLoading(false);
-    }
-  }, [page, pages, tag, toast]);
-
-  useEffect(() => { loadMore(); /* eslint-disable-next-line */ }, []);
-
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el) return;
-    const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) loadMore(); }, { rootMargin: "600px" });
-    io.observe(el);
-    return () => io.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pages]);
+  const { items, loading, err, page, pages, sentinel, loadMore, retry } =
+    useBrowsePages<VideoCard>(`tag:${tag}`, page => api.tagVideos(tag, page, 20));
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
@@ -294,15 +328,14 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
         {loading && !items.length ? (
           <div className="flex justify-center py-12"><Loader className="w-8 h-8 spinner" /></div>
         ) : err && !items.length ? (
-          <Empty icon={<TopicIcon size={26} />} title="加载失败" sub={err} action="重试" onAction={loadMore} />
+          <Empty icon={<TopicIcon size={26} />} title="加载失败" sub={err} action="重试" onAction={retry} />
         ) : items.length ? (
           <Masonry videos={items} wide={wide} onOpen={(v) => push({ kind: "feed", videoIds: items.map((x) => x.id), index: items.findIndex((x) => x.id === v.id), title: name })} />
         ) : (
           <Empty icon={<TopicIcon size={26} />} title="该标签下暂无内容" />
         )}
         <div ref={sentinel} className="h-8" />
-        {loading && items.length > 0 && <div className="flex justify-center py-3"><Loader className="w-6 h-6 spinner" /></div>}
-        {!loading && items.length > 0 && page >= pages && <div className="text-center text-[12px] text-dim py-3">— 已经到底啦 —</div>}
+        <BrowseFooter loading={loading} err={err} count={items.length} hasMore={page < pages} onMore={loadMore} onRetry={retry} />
         {wide && <div className="h-2" />}
       </div>
       {searching && <InplaceSearch kind="video" wide={wide} onClose={() => setSearching(false)} onOpenVideo={(v, list) => push({ kind: "feed", videoIds: list.map((x) => x.id), index: list.findIndex((x) => x.id === v.id), title: name })} />}

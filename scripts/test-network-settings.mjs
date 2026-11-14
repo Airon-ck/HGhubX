@@ -84,6 +84,20 @@ try {
   } else {
   {
     const { page, context } = await open();
+    const user = await page.evaluate(() => window.lineSelectionSnapshot.user);
+    assert.equal(await row(page, "检查更新").count(), 0, "Local builds must not offer online updates");
+    assert.equal(await page.getByText("前往下载", { exact: true }).count(), 0);
+    await row(page, "关于 HGhubX").click();
+    await page.getByText(/HGhubX 本地定制版 v[0-9]/).waitFor();
+    await page.getByText("在线更新已关闭，后续通过本地重新打包升级。", { exact: true }).waitFor();
+    assert.equal((await calls(page, "check_update")).length, 0);
+    assert.equal((await calls(page, "open_url")).length, 0);
+    assert.deepEqual(await page.evaluate(() => window.lineSelectionSnapshot.user), user);
+    report.passed.push("本地定制版保留版本信息，移除在线检查/下载入口，打开设置和关于不请求更新且保留登录状态");
+    await context.close();
+  }
+  {
+    const { page, context } = await open();
     await row(page, "播放源").click();
     const dialog = page.getByRole("dialog", { name: "选择播放源" });
     const input = dialog.getByRole("textbox", { name: "镜像地址" });

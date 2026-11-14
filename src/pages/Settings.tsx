@@ -1,6 +1,6 @@
 import { Button, SegmentedControl, Surface, TextArea } from "../components/ios/controls";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, APP_VERSION, hostOf, logLine, platform, type UpdateInfo } from "../api";
+import { api, APP_VERSION, hostOf, logLine, platform } from "../api";
 import { useStore } from "../store";
 import { Modal, Toggle } from "../components/ui";
 import LinePicker from "../components/LinePicker";
@@ -28,10 +28,6 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
   const [lineBase, setLineBase] = useState("");
   const [autoLineOn, setAutoLineOn] = useState(autoLineEnabled);
   const [clearing, setClearing] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  /** 应用内更新进行到哪一步（空串=没在更新） */
-  const [updating, setUpdating] = useState("");
   const playbackLog = usePlaybackLog();
   const [copyingLog, setCopyingLog] = useState(false);
   const [diagnosing, setDiagnosing] = useState(false);
@@ -52,36 +48,6 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
     };
   }, []);
 
-  const checkUpdate = async () => {
-    setChecking(true);
-    try {
-      const info = await api.checkUpdate();
-      if (info.has_update) setUpdate(info);
-      else toast(`已是最新版本 v${info.current}`, "ok");
-    } catch (e) {
-      toast((e as Error).message || "检查更新失败", "info");
-    } finally {
-      setChecking(false);
-    }
-  };
-  /** 更新：用系统浏览器打开下载页，由系统/浏览器完成下载与安装。
-   *
-   * 不再自己下载 APK 并调安装器 —— 那条路在安卓上要额外过 FileProvider
-   * 与「安装未知应用」授权，失败点多，体验并不比浏览器好。
-   */
-  const doUpdate = async () => {
-    if (!update) return;
-    setUpdating("打开中…");
-    try {
-      await api.openUrl(update.url);
-    } catch (e) {
-      await copyText(update.url)
-        .then(() => toast("下载地址已复制，可在浏览器粘贴打开", "ok"))
-        .catch(() => toast((e as Error).message || "打开失败", "info"));
-    } finally {
-      setUpdating("");
-    }
-  };
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
@@ -258,19 +224,11 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
           </Section>
 
           <Section title="其他">
-            <Button onClick={checkUpdate} disabled={checking} className="w-full flex items-center gap-3 px-3.5 py-3 text-left pressable disabled:opacity-60">
-              <span className="ios-setting-icon"><IRefresh size={16} /></span>
-              <div className="flex-1">
-                <div className="text-[14px] text-on">检查更新</div>
-                <div className="text-[12px] text-mut">{checking ? "检查中…" : `当前 v${APP_VERSION} · 对比 GitHub Release`}</div>
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
             <Button onClick={() => setAbout(true)} className="w-full flex items-center gap-3 px-3.5 py-3 text-left pressable">
               <span className="ios-setting-icon"><IInfo size={16} /></span>
               <div className="flex-1">
                 <div className="text-[14px] text-on">关于 HGhubX</div>
-                <div className="text-[12px] text-mut">版本 {APP_VERSION} · 仅限非商业使用</div>
+                <div className="text-[12px] text-mut">版本 {APP_VERSION} · 本地定制版</div>
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
@@ -307,7 +265,7 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
             <span className="w-11 h-11 rounded-(--r-sm) brand-grad glow-neon flex items-center justify-center text-on-primary text-[17px] font-black">H</span>
             <div>
               <div className="text-[16px] font-bold text-on leading-tight">HGhubX</div>
-              <div className="text-[12px] text-mut mt-0.5">HGhubX 客户端 v{APP_VERSION}</div>
+              <div className="text-[12px] text-mut mt-0.5">HGhubX 本地定制版 v{APP_VERSION}</div>
             </div>
           </div>
 
@@ -315,6 +273,8 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
             基于 Rust + Tauri 2 构建的跨平台客户端，支持 Windows、macOS、Linux、Android 与 iOS。
             界面采用 iOS 圆角与玻璃材质风格，播放器采用沉浸式竖屏信息流。
           </p>
+
+          <p className="text-[13px] text-mut leading-relaxed mt-3">在线更新已关闭，后续通过本地重新打包升级。</p>
 
           <Surface className="mt-4 rounded-(--r-sm) bg-s3/60 p-3 text-[12px] text-mut leading-relaxed">
             本项目仅供学习与交流，所有内容均来自上游站点，客户端不存储、不分发任何视频内容。
@@ -366,27 +326,6 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
         </div>
       </Modal>
 
-      <Modal open={!!update?.has_update} onClose={() => setUpdate(null)} width={392}>
-        <div className="p-5">
-          <div className="text-[16px] font-bold text-on">发现新版本</div>
-          <p className="text-[12px] text-mut mt-1.5">
-            v{update?.current} → <b className="text-on">v{update?.latest}</b>
-            {update?.published_at ? ` · ${update.published_at.slice(0, 10)}` : ""}
-          </p>
-          {!!update?.notes && (
-            <Surface className="mt-3 max-h-[180px] scroll-y rounded-(--r-sm) bg-s2 p-3 text-[12px] text-mut whitespace-pre-wrap leading-relaxed">{update.notes}</Surface>
-          )}
-          <div className="flex gap-2 mt-4">
-            <Button onClick={() => setUpdate(null)} disabled={!!updating}
-              className="flex-1 h-9 rounded-(--r-ctl) bg-s3 text-[14px] text-on/80 pressable disabled:opacity-60">稍后</Button>
-            <Button onClick={() => void doUpdate()} disabled={!!updating}
-              className="flex-1 h-9 rounded-(--r-ctl) bg-primary text-[14px] font-semibold text-on-primary pressable disabled:opacity-60">
-              {updating || "前往下载"}
-            </Button>
-          </div>
-          <div className="text-[12px] text-dim mt-2.5 break-all">{update?.url}</div>
-        </div>
-      </Modal>
     </div>
   );
 }

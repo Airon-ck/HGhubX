@@ -28,6 +28,10 @@ type Props = {
   onMute: () => void;
   onVolume: (v: number) => void;
   onPip: () => void;
+  pipEnabled?: boolean;
+  pipActive?: boolean;
+  pipPending?: boolean;
+  pipReason?: string;
   onLock: () => void;
   onTheater?: () => void;
   onFullscreen: () => void;
@@ -39,6 +43,7 @@ const formatClock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0")
 
 export default function PlayerControls({
   paused, clock, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+  pipEnabled = true, pipActive = false, pipPending = false, pipReason = "",
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", swipeEp = false, onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onToggleSwipe,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -132,7 +137,10 @@ export default function PlayerControls({
               onChange={(e) => onVolume(Number(e.target.value))} />
           </div>
         </div>
-        <Button className="player-control" aria-label="画中画" data-tooltip="画中画" onClick={onPip}><IPip size={20} strokeWidth={1.6} /></Button>
+        <Button className={`player-control ${pipActive ? "is-on" : ""}`} aria-label="画中画" aria-pressed={pipActive}
+          disabled={!pipEnabled || pipPending} aria-busy={pipPending}
+          title={pipReason || (pipPending ? "正在切换画中画" : pipActive ? "退出画中画" : "画中画")}
+          data-tooltip={pipReason || (pipPending ? "正在切换画中画" : pipActive ? "退出画中画" : "画中画")} onClick={onPip}><IPip size={20} strokeWidth={1.6} /></Button>
         <Button className="player-control" aria-label="锁定播放控制" aria-pressed={false} data-tooltip="锁定播放控制" onClick={onLock}><ILockF size={18} /></Button>
         {!fullscreen && onTheater && (
           <Button className={`player-control ${theater ? "is-on" : ""}`} aria-label="影院模式" aria-pressed={theater}

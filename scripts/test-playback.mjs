@@ -14,14 +14,14 @@ import { createServer as createViteServer } from "vite";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { values: args } = parseArgs({ options: {
   "media-dir": { type: "string" }, output: { type: "string" }, "browser-executable": { type: "string" },
-  scenarios: { type: "string", default: "seek,legacy,stall,lifecycle,mms,gesture,proxy" }, help: { type: "boolean" },
+  scenarios: { type: "string", default: "seek,legacy,stall,lifecycle,mms,gesture,proxy,pip" }, help: { type: "boolean" },
 } });
 if (args.help) {
-  console.log("pnpm test:playback [--media-dir DIR] [--output NEW_DIR] [--browser-executable PATH] [--scenarios seek,legacy,stall,lifecycle,mms,gesture,proxy]");
+  console.log("pnpm test:playback [--media-dir DIR] [--output NEW_DIR] [--browser-executable PATH] [--scenarios seek,legacy,stall,lifecycle,mms,gesture,proxy,pip]");
   process.exit(0);
 }
 const scenarios = args.scenarios.split(",");
-assert(scenarios.length && scenarios.every(s => ["seek", "legacy", "stall", "lifecycle", "mms", "gesture", "proxy"].includes(s)), "Unknown scenario");
+assert(scenarios.length && scenarios.every(s => ["seek", "legacy", "stall", "lifecycle", "mms", "gesture", "proxy", "pip"].includes(s)), "Unknown scenario");
 const output = resolve(args.output || join(root, "test-results", "playback", new Date().toISOString().replace(/[:.]/g, "-")));
 await mkdir(dirname(output), { recursive: true });
 await mkdir(output); // Refuse to overwrite artifacts from an earlier run.
@@ -444,6 +444,101 @@ async function proxyRecoveryCheck(page) {
   return { players, failed_api_resolution_retried: true };
 }
 
+async function pipChecks(page) {
+  // Mock only OS PiP APIs; Feed, controls, real video/HLS and pointer events remain real.
+  await page.addInitScript(() => {
+    const mode = new URLSearchParams(location.search).get("pip-api") || "webkit";
+    const f = window.pipFixture = { mode, current: null, calls: [], reject: "", delay: 0, ready: true };
+    const nativeReady = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "readyState").get;
+    Object.defineProperty(HTMLVideoElement.prototype, "readyState", { configurable: true, get() { return f.ready ? nativeReady.call(this) : 0; } });
+    const transition = (video, on) => {
+      f.current = on ? video : null;
+      video.dispatchEvent(new Event(mode === "standard" ? on ? "enterpictureinpicture" : "leavepictureinpicture" : "webkitpresentationmodechanged"));
+    };
+    f.close = () => { if (f.current) transition(f.current, false); };
+    Object.defineProperty(document, "pictureInPictureEnabled", { configurable: true, get: () => mode === "standard" || mode === "both" });
+    Object.defineProperty(document, "pictureInPictureElement", { configurable: true, get: () => mode === "standard" ? f.current : null });
+    HTMLVideoElement.prototype.requestPictureInPicture = function () {
+      f.calls.push({ api: "standard", active: navigator.userActivation.isActive });
+      if (f.hold) return new Promise((_resolve, reject) => { f.rejectPending = reject; });
+      if (f.reject || mode === "both") return Promise.reject(new DOMException("fixture", f.reject || "NotSupportedError"));
+      return new Promise(resolve => setTimeout(() => { transition(this, true); resolve({}); }, f.delay));
+    };
+    document.exitPictureInPicture = async () => { f.calls.push({ api: "standard-exit" }); f.close(); };
+    Object.defineProperty(HTMLVideoElement.prototype, "webkitPresentationMode", { configurable: true, get() { return f.current === this ? "picture-in-picture" : "inline"; } });
+    HTMLVideoElement.prototype.webkitSupportsPresentationMode = function () { return mode === "webkit" || mode === "both"; };
+    HTMLVideoElement.prototype.webkitSetPresentationMode = function (value) {
+      f.calls.push({ api: "webkit", value, active: navigator.userActivation.isActive });
+      if (f.reject) throw new DOMException("fixture", f.reject);
+      if (f.delay) setTimeout(() => transition(this, value === "picture-in-picture"), f.delay);
+      else transition(this, value === "picture-in-picture");
+    };
+  });
+  const button = page.getByRole("button", { name: "画中画", exact: true });
+  const clickPip = async () => { await page.mouse.move(400, 350); await page.mouse.move(401, 351); await button.click(); };
+  const pressed = async value => {
+    await page.waitForFunction(value => document.querySelector('button[aria-label="画中画"]')?.getAttribute("aria-pressed") === String(value), value);
+  };
+  const open = async mode => { await loadPlayer(page, false, `&pip-api=${mode}`); await page.mouse.move(400, 350); await page.evaluate(() => window.playerSeekFixture.setLogging(true)); };
+  const metrics = [];
+  await open("both");
+  await page.locator("video").evaluate(v => { v.pause(); v.currentTime = 12; v.volume = 0.4; v.playbackRate = 1.25; });
+  await page.waitForFunction(() => !document.querySelector("video").seeking);
+  const before = await page.locator("video").evaluate(v => ({ t: v.currentTime, paused: v.paused, volume: v.volume, rate: v.playbackRate }));
+  await clickPip();
+  await page.waitForFunction(() => window.pipFixture.current !== null, null, { timeout: 3000 });
+  await pressed(true);
+  assert.deepEqual(await page.evaluate(() => window.pipFixture.calls.map(c => c.api)), ["webkit"], "Prefer supported WebKit path over a rejecting standard API");
+  assert.equal(await page.evaluate(() => window.pipFixture.calls[0].active), true, "Preserve click user activation");
+  await clickPip(); await pressed(false);
+  assert.deepEqual(await page.locator("video").evaluate(v => ({ t: v.currentTime, paused: v.paused, volume: v.volume, rate: v.playbackRate })), before);
+  metrics.push("WebKit 优先、进入退出、播放进度/暂停/音量/倍速不变");
+
+  for (const mode of ["webkit", "standard"]) {
+    await open(mode); await clickPip(); await pressed(true);
+    await page.evaluate(() => window.pipFixture.close()); await pressed(false);
+    await page.evaluate(() => { window.pipFixture.delay = 350; });
+    await button.evaluate(b => { b.click(); b.click(); });
+    await pressed(true);
+    assert.equal(await page.evaluate(() => window.pipFixture.calls.length), 2, "Ignore rapid repeated requests while pending");
+    await clickPip(); await pressed(false);
+    metrics.push(`${mode} 单独支持、系统关闭同步、重复点击保护`);
+  }
+  await open("standard");
+  for (const [name, message] of [["NotAllowedError", "系统未允许画中画，请再次点击重试"], ["NotSupportedError", "当前视频或系统不支持画中画"], ["InvalidStateError", "视频尚未准备好，请播放出画面后重试"]]) {
+    await page.evaluate(name => { window.pipFixture.reject = name; }, name);
+    await clickPip();
+    await page.waitForFunction(() => document.querySelector('button[aria-label="画中画"]').getAttribute("aria-busy") === "false");
+    const error = (await getLogs(page)).filter(e => e.event === "pip.error").at(-1);
+    assert.equal(error?.data.name, name); assert.equal(error?.data.message, message);
+    await pressed(false); assert.equal(await button.isEnabled(), true, "Rejected requests must be retryable");
+  }
+  await page.evaluate(() => { window.pipFixture.reject = ""; window.pipFixture.ready = false; document.querySelector("video").dispatchEvent(new Event("emptied")); });
+  await page.waitForFunction(() => document.querySelector('button[aria-label="画中画"]').disabled);
+  assert.equal(await button.getAttribute("title"), "视频准备中，请播放出画面后重试");
+  await page.evaluate(() => { window.pipFixture.ready = true; document.querySelector("video").dispatchEvent(new Event("loadedmetadata")); });
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="画中画"]').disabled);
+  await clickPip(); await pressed(true);
+  metrics.push("错误分类、拒绝后重试、视频重载与就绪恢复");
+  await page.evaluate(() => window.pipFixture.close()); await pressed(false);
+  await page.evaluate(() => { window.pipFixture.hold = true; });
+  await clickPip();
+  await page.waitForFunction(() => document.querySelector('button[aria-label="画中画"]').getAttribute("aria-busy") === "false", null, { timeout: 7000 });
+  const failures = (await getLogs(page)).filter(e => e.event === "pip.error").length;
+  await page.evaluate(() => { window.pipFixture.hold = false; });
+  await clickPip(); await pressed(true);
+  await page.evaluate(() => window.pipFixture.rejectPending(new DOMException("old request", "NotAllowedError")));
+  assert.equal((await getLogs(page)).filter(e => e.event === "pip.error").length, failures, "Late rejection from a timed out request must not affect a newer request");
+  await pressed(true);
+  metrics.push("超时可重试，旧请求迟到失败不干扰新请求");
+  await open("unsupported");
+  assert.equal(await button.isDisabled(), true);
+  assert.equal(await button.getAttribute("title"), "当前环境不支持画中画");
+  assert.deepEqual(await page.evaluate(() => window.pipFixture.calls), []);
+  metrics.push("不支持时禁用并说明原因");
+  return { checks: metrics, native_window_verified: false };
+}
+
 try {
   let mediaDir = args["media-dir"] && resolve(args["media-dir"]);
   if (!mediaDir) {
@@ -482,7 +577,7 @@ try {
     const result = { name, status: "running", started: new Date().toISOString() }; report.cases.push(result);
     let deadline;
     try {
-      const action = name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : name === "stall" ? stallCheck(page) : name === "mms" ? managedMediaCheck(page) : lifecycleCheck(page);
+      const action = name === "pip" ? pipChecks(page) : name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : name === "stall" ? stallCheck(page) : name === "mms" ? managedMediaCheck(page) : lifecycleCheck(page);
       result.metrics = await Promise.race([action, new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error("Scenario exceeded 45 seconds")), 45000); })]);
       assert.deepEqual(pageErrors, [], "Browser script errors");
       assert.deepEqual(externalRequests, [], "Unexpected external network requests");

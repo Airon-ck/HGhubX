@@ -29,30 +29,62 @@ pub const LOCAL_ORIGIN: &str = "hg://localhost";
 const IMG_KEY: &[u8] = b"f5d965df75336270";
 const IMG_IV: &[u8] = b"97b60394abc2fbe1";
 
-static IMG_CACHE: Lazy<Mutex<HashMap<String, Arc<Vec<u8>>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-static PL_CACHE: Lazy<Mutex<HashMap<String, Arc<String>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static IMG_CACHE: Lazy<Mutex<ByteCache<Arc<Vec<u8>>>>> =
+    Lazy::new(|| Mutex::new(ByteCache::new(240, 24 * 1024 * 1024)));
+static PL_CACHE: Lazy<Mutex<ByteCache<Arc<String>>>> =
+    Lazy::new(|| Mutex::new(ByteCache::new(60, 2 * 1024 * 1024)));
 /// AES Key / 分片：拖进度条时同一 key、同一片会被反复拉，缓存住省一次往返。
-static KEY_CACHE: Lazy<Mutex<HashMap<String, (String, Arc<Vec<u8>>)>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-static SEG_CACHE: Lazy<Mutex<HashMap<String, (String, Arc<Vec<u8>>)>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static KEY_CACHE: Lazy<Mutex<ByteCache<(String, Arc<Vec<u8>>)>>> =
+    Lazy::new(|| Mutex::new(ByteCache::new(120, 1024 * 1024)));
+static SEG_CACHE: Lazy<Mutex<ByteCache<(String, Arc<Vec<u8>>)>>> =
+    Lazy::new(|| Mutex::new(ByteCache::new(36, 32 * 1024 * 1024)));
 
-const IMG_CACHE_MAX: usize = 240;
-const PL_CACHE_MAX: usize = 60;
-const KEY_CACHE_MAX: usize = 120;
-const SEG_CACHE_MAX: usize = 36;
 const SEG_CACHE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
-fn cache_put<V: Clone>(map: &Mutex<HashMap<String, V>>, key: String, val: V, max: usize) {
-    let mut m = map.lock().unwrap();
-    if m.len() >= max {
-        if let Some(k) = m.keys().next().cloned() {
-            m.remove(&k);
-        }
+struct CacheEntry<V> { value: V, bytes: usize, touched: u64 }
+
+// 预算计算载荷、URL和MIME的分配容量；条数上限另行约束容器开销。
+struct ByteCache<V> {
+    entries: HashMap<String, CacheEntry<V>>,
+    max_entries: usize,
+    max_bytes: usize,
+    bytes: usize,
+    clock: u64,
+}
+
+impl<V: Clone> ByteCache<V> {
+    fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self { entries: HashMap::new(), max_entries, max_bytes, bytes: 0, clock: 0 }
     }
-    m.insert(key, val);
+
+    fn get(&mut self, key: &str) -> Option<V> {
+        let entry = self.entries.get_mut(key)?;
+        self.clock = self.clock.saturating_add(1);
+        entry.touched = self.clock;
+        Some(entry.value.clone())
+    }
+
+    fn remove(&mut self, key: &str) {
+        if let Some(entry) = self.entries.remove(key) { self.bytes -= entry.bytes; }
+    }
+
+    fn insert(&mut self, key: String, value: V, bytes: usize) {
+        self.remove(&key);
+        let Some(bytes) = bytes.checked_add(key.capacity()) else { return; };
+        if self.max_entries == 0 || bytes > self.max_bytes { return; }
+        while self.entries.len() >= self.max_entries || bytes > self.max_bytes.saturating_sub(self.bytes) {
+            let Some(victim) = self.entries.iter().min_by_key(|(_, entry)| entry.touched)
+                .map(|(key, _)| key.clone()) else { break; };
+            self.remove(&victim);
+        }
+        self.clock = self.clock.saturating_add(1);
+        self.bytes += bytes;
+        self.entries.insert(key, CacheEntry { value, bytes, touched: self.clock });
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear(); self.bytes = 0; self.clock = 0;
+    }
 }
 
 /* ───────────────────────── AES ───────────────────────── */
@@ -109,7 +141,7 @@ fn image_kind(buf: &[u8]) -> Option<&'static str> {
 
 /// 取封面：命中缓存直接返回，否则下载并按需解密。
 pub async fn load_image(url: &str) -> Result<(String, Arc<Vec<u8>>), String> {
-    if let Some(hit) = IMG_CACHE.lock().unwrap().get(url).cloned() {
+    if let Some(hit) = IMG_CACHE.lock().unwrap().get(url) {
         let kind = image_kind(&hit).unwrap_or("image/jpeg");
         return Ok((kind.to_string(), hit));
     }
@@ -122,7 +154,7 @@ pub async fn load_image(url: &str) -> Result<(String, Arc<Vec<u8>>), String> {
     };
     let kind = image_kind(&plain).unwrap_or("image/jpeg").to_string();
     let arc = Arc::new(plain);
-    cache_put(&IMG_CACHE, url.to_string(), arc.clone(), IMG_CACHE_MAX);
+    IMG_CACHE.lock().unwrap().insert(url.to_string(), arc.clone(), arc.capacity());
     Ok((kind, arc))
 }
 
@@ -199,7 +231,7 @@ fn rewrite_uri_attr(line: &str, prefix: &str) -> String {
 pub async fn load_playlist(url: &str, prefix: &str) -> Result<Arc<String>, String> {
     // 缓存 key 要带 prefix：同一份 m3u8 在不同 scheme 下改写结果不一样
     let cache_key = format!("{prefix}|{url}");
-    if let Some(hit) = PL_CACHE.lock().unwrap().get(&cache_key).cloned() {
+    if let Some(hit) = PL_CACHE.lock().unwrap().get(&cache_key) {
         return Ok(hit);
     }
     let (_, bytes) = fetch_bytes(url).await?;
@@ -208,7 +240,7 @@ pub async fn load_playlist(url: &str, prefix: &str) -> Result<Arc<String>, Strin
         return Err("响应不是 HLS 播放列表".into());
     }
     let arc = Arc::new(rewrite_playlist(url, text, prefix));
-    cache_put(&PL_CACHE, cache_key, arc.clone(), PL_CACHE_MAX);
+    PL_CACHE.lock().unwrap().insert(cache_key, arc.clone(), arc.capacity());
     Ok(arc)
 }
 
@@ -266,10 +298,10 @@ fn absolutize_uri_in_attr(base: &str, line: &str) -> String {
 
 /// 分片 / AES Key 带内存缓存：拖动进度条时避免重复拉取同一片造成卡顿。
 pub async fn load_segment(url: &str) -> Result<(Option<String>, Arc<Vec<u8>>), String> {
-    if let Some((ctype, hit)) = KEY_CACHE.lock().unwrap().get(url).cloned() {
+    if let Some((ctype, hit)) = KEY_CACHE.lock().unwrap().get(url) {
         return Ok((Some(ctype), hit));
     }
-    if let Some((ctype, hit)) = SEG_CACHE.lock().unwrap().get(url).cloned() {
+    if let Some((ctype, hit)) = SEG_CACHE.lock().unwrap().get(url) {
         return Ok((Some(ctype), hit));
     }
     let (ctype, bytes) = fetch_bytes(url).await?;
@@ -286,9 +318,9 @@ pub async fn load_segment(url: &str) -> Result<(Option<String>, Arc<Vec<u8>>), S
     let len = bytes.len();
     let arc = Arc::new(bytes);
     if len <= 65536 {
-        cache_put(&KEY_CACHE, url.to_string(), (mime.clone(), arc.clone()), KEY_CACHE_MAX);
+        KEY_CACHE.lock().unwrap().insert(url.to_string(), (mime.clone(), arc.clone()), arc.capacity() + mime.capacity());
     } else if len <= SEG_CACHE_MAX_BYTES {
-        cache_put(&SEG_CACHE, url.to_string(), (mime.clone(), arc.clone()), SEG_CACHE_MAX);
+        SEG_CACHE.lock().unwrap().insert(url.to_string(), (mime.clone(), arc.clone()), arc.capacity() + mime.capacity());
     }
     Ok((Some(mime), arc))
 }
@@ -419,6 +451,61 @@ pub async fn handle(path: &str, query: &str, origin: &str) -> Response<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_budget_evicts_least_recently_used_entry() {
+        let mut cache = ByteCache::new(10, 20);
+        cache.insert("a".into(), 1, 8); cache.insert("b".into(), 2, 8);
+        assert_eq!(cache.get("a"), Some(1));
+        cache.insert("c".into(), 3, 8);
+        assert!(cache.bytes <= 20);
+        assert_eq!(cache.get("b"), None);
+        assert_eq!(cache.get("a"), Some(1)); assert_eq!(cache.get("c"), Some(3));
+    }
+
+    #[test]
+    fn entry_limit_uses_lru_and_zero_capacity_never_retains_data() {
+        let mut cache = ByteCache::new(2, 1024);
+        cache.insert("a".into(), 1, 1); cache.insert("b".into(), 2, 1);
+        assert_eq!(cache.get("a"), Some(1));
+        cache.insert("c".into(), 3, 1);
+        assert_eq!(cache.get("b"), None); assert_eq!(cache.get("a"), Some(1));
+        let mut disabled = ByteCache::new(0, 1024);
+        disabled.insert("a".into(), 1, 1);
+        assert!(disabled.entries.is_empty()); assert_eq!(disabled.bytes, 0);
+    }
+
+    #[test]
+    fn reserved_url_capacity_counts_towards_budget() {
+        let mut cache = ByteCache::new(10, 20);
+        let mut key = String::with_capacity(64); key.push('a');
+        cache.insert(key, 1, 1);
+        assert!(cache.entries.is_empty()); assert_eq!(cache.bytes, 0);
+    }
+
+    #[test]
+    fn oversized_entries_bypass_cache_and_replacement_reclaims_bytes() {
+        let mut cache = ByteCache::new(2, 20);
+        cache.insert("a".into(), 1, 8); cache.insert("b".into(), 2, 8);
+        cache.insert("a".into(), 3, 1);
+        assert_eq!(cache.get("b"), Some(2)); assert_eq!(cache.bytes, 11);
+        cache.insert("big".into(), 4, 100);
+        assert_eq!(cache.get("big"), None); assert_eq!(cache.get("b"), Some(2));
+        cache.insert("a".into(), 5, usize::MAX);
+        assert_eq!(cache.get("a"), None); assert_eq!(cache.bytes, 9);
+    }
+
+    #[test]
+    fn long_cache_workload_stays_bounded_and_clear_keeps_live_handles_valid() {
+        let mut cache = ByteCache::new(64, 1024);
+        let held = Arc::new(vec![7u8; 128]);
+        for i in 0..5000 {
+            cache.insert(format!("item-{i}"), held.clone(), held.len());
+            assert!(cache.bytes <= 1024); assert!(cache.entries.len() <= 64);
+        }
+        cache.clear();
+        assert_eq!(cache.bytes, 0); assert!(cache.entries.is_empty()); assert_eq!(held[0], 7);
+    }
 
     #[test]
     fn dateranges_keep_timing_and_scte_metadata_but_drop_external_resources() {

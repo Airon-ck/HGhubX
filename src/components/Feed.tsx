@@ -35,6 +35,29 @@ type Props = {
   startTime?: number;
 };
 
+type PipVideo = HTMLVideoElement & {
+  webkitSupportsPresentationMode?: (mode: string) => boolean;
+  webkitSetPresentationMode?: (mode: string) => void;
+  webkitPresentationMode?: string;
+};
+type PipContext = {
+  video: PipVideo;
+  busy: boolean;
+  attempt: number;
+  expected: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  refresh: () => void;
+  finish: () => void;
+};
+const pipActive = (v: PipVideo) => document.pictureInPictureElement === v || v.webkitPresentationMode === "picture-in-picture";
+const pipBackend = (v: PipVideo): "webkit" | "standard" | null => {
+  try {
+    if (typeof v.webkitSetPresentationMode === "function" && v.webkitSupportsPresentationMode?.("picture-in-picture")) return "webkit";
+  } catch { /* Capability checks can fail until metadata arrives. */ }
+  return document.pictureInPictureEnabled && !v.disablePictureInPicture && typeof v.requestPictureInPicture === "function" ? "standard" : null;
+};
+const pipReady = (v: PipVideo) => v.readyState >= HTMLMediaElement.HAVE_METADATA && v.videoWidth > 0;
+
 const RATES = [1, 1.25, 1.5, 2];
 
 const stripHtml = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
@@ -61,6 +84,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const playbackClock = useMemo(() => createPlaybackClock(), []);
   const [duration, setDuration] = useState(0);
   const [vsize, setVsize] = useState({ w: 0, h: 0 });
+  const [pip, setPip] = useState({ enabled: false, active: false, pending: false, reason: "视频准备中，请播放出画面后重试" });
+  const pipContext = useRef<PipContext | null>(null);
   const bufferedRef = useRef(0);
   const [paused, setPaused] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
@@ -139,6 +164,39 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const mainUrl = playUrls[playKey] || "";
   const hevcUrl = hevcUrls[playKey] || "";
   const playUrl = preferHevc && hevcUrl ? hevcUrl : mainUrl;
+  useEffect(() => {
+    const v = videoRef.current?.el() as PipVideo | undefined;
+    if (!v || !playUrl) {
+      setPip({ enabled: false, active: false, pending: false, reason: "视频准备中，请播放出画面后重试" });
+      return;
+    }
+    const ctx: PipContext = { video: v, busy: false, attempt: 0, expected: false, refresh: () => {}, finish: () => {} };
+    const refresh = () => {
+      if (pipContext.current !== ctx) return;
+      const on = pipActive(v);
+      const ready = pipReady(v);
+      const enabled = on || (ready && !!pipBackend(v));
+      const reason = on ? "" : !ready ? "视频准备中，请播放出画面后重试" : !enabled ? "当前环境不支持画中画" : "";
+      setPip(prev => prev.enabled === enabled && prev.active === on && prev.pending === ctx.busy && prev.reason === reason
+        ? prev : { enabled, active: on, pending: ctx.busy, reason });
+    };
+    ctx.refresh = refresh;
+    ctx.finish = () => { clearTimeout(ctx.timer); ctx.busy = false; refresh(); };
+    const sync = () => {
+      if (ctx.busy && pipActive(v) === ctx.expected) ctx.finish();
+      else refresh();
+    };
+    pipContext.current = ctx;
+    const events = ["loadedmetadata", "loadeddata", "resize", "emptied", "enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"];
+    events.forEach(event => v.addEventListener(event, sync));
+    refresh();
+    return () => {
+      events.forEach(event => v.removeEventListener(event, sync));
+      clearTimeout(ctx.timer);
+      if (pipContext.current === ctx) pipContext.current = null;
+    };
+  }, [playKey, playUrl, renderIndex, vsize.w, vsize.h]);
+
   useEffect(() => {
     const retry = () => {
       setErr("");
@@ -822,13 +880,43 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     setBarPct(null);
   };
 
-  const togglePip = async () => {
+  const togglePip = () => {
+    const ctx = pipContext.current;
+    if (!ctx || ctx.busy || !active) return;
+    const v = ctx.video;
+    const exiting = pipActive(v);
+    const backend = document.pictureInPictureElement === v ? "standard" : v.webkitPresentationMode === "picture-in-picture" ? "webkit" : pipBackend(v);
+    if (!exiting && (!pipReady(v) || !backend)) { ctx.refresh(); return; }
+    const attempt = ++ctx.attempt;
+    ctx.busy = true;
+    ctx.expected = !exiting;
+    ctx.refresh();
+    const fail = (error: unknown) => {
+      if (pipContext.current !== ctx || ctx.attempt !== attempt) return;
+      ctx.finish();
+      const name = error instanceof Error || error instanceof DOMException ? error.name : "Error";
+      const message = name === "NotAllowedError" ? "系统未允许画中画，请再次点击重试"
+        : name === "NotSupportedError" ? "当前视频或系统不支持画中画"
+        : name === "InvalidStateError" ? "视频尚未准备好，请播放出画面后重试"
+        : exiting ? "退出画中画失败，请重试" : "画中画未能开启，请重试";
+      videoRef.current?.trace("pip.error", { name, backend, exiting, message });
+      toast(message, "info");
+    };
+    ctx.timer = setTimeout(() => {
+      if (pipContext.current !== ctx || ctx.attempt !== attempt) return;
+      if (pipActive(v) === ctx.expected) ctx.finish();
+      else fail(new Error("PiP transition timed out"));
+    }, 5000);
     try {
-      const v = videoRef.current?.el();
-      if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else if (v && document.pictureInPictureEnabled) await v.requestPictureInPicture();
-      else toast("当前环境不支持画中画", "info");
-    } catch { toast("画中画开启失败", "info"); }
+      // Invoke inside the original click: awaiting readiness would lose user activation in WebKit.
+      if (backend === "webkit") {
+        v.webkitSetPresentationMode!(exiting ? "inline" : "picture-in-picture");
+        if (pipActive(v) === ctx.expected) ctx.finish();
+      } else {
+        const request = exiting ? document.exitPictureInPicture() : v.requestPictureInPicture();
+        void request.then(() => { if (pipContext.current === ctx && ctx.attempt === attempt) ctx.finish(); }, fail);
+      }
+    } catch (error) { fail(error); }
   };
 
   const requireLogin = () => { if (!user) { setLoginOpen(true); return false; } return true; };
@@ -1229,6 +1317,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
           onRate={(r) => { setRate(r); videoRef.current?.rate(r); }}
           onMute={() => setMuted((m) => !m)}
           onVolume={(v) => setVolume(v)}
+          pipEnabled={active && pip.enabled} pipActive={pip.active} pipPending={pip.pending} pipReason={pip.reason}
           onPip={togglePip}
           onLock={lockControls}
           onTheater={() => setTheater((v) => !v)}

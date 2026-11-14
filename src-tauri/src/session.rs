@@ -35,8 +35,10 @@ mod tests {
         assert_eq!(store.token("https://huangguoai.ai"), None);
         assert_eq!(store.token("https://evil.example"), None);
         assert!(store.user("https://evil.example").is_null());
+        assert_eq!(store.authenticated_origin().as_deref(), Some("https://huangguoai.com"));
         store.clear();
         assert_eq!(store.token("https://huangguoai.com"), None);
+        assert_eq!(store.authenticated_origin(), None);
     }
 
     #[test]
@@ -46,6 +48,25 @@ mod tests {
             serde_json::from_str(r#"{"token":"legacy","user":{"id":1}}"#).unwrap();
         assert_eq!(store.token("https://huangguoai.com"), None);
         assert!(store.user("https://huangguoai.com").is_null());
+        assert_eq!(store.authenticated_origin(), None);
+    }
+
+    #[test]
+    fn persisted_binding_survives_restart_without_changing_credential_scope() {
+        let dir = std::env::temp_dir().join(format!("hghubx-session-binding-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SessionStore::new();
+        store.bind(dir.clone());
+        store.set("https://mirror.example", "fixture-token".into(), json!({"id":17}));
+        let before = std::fs::read(dir.join("session.json")).unwrap();
+        let restored = SessionStore::new();
+        restored.bind(dir.clone());
+        assert_eq!(restored.authenticated_origin().as_deref(), Some("https://mirror.example"));
+        assert_eq!(restored.user("https://mirror.example")["id"], 17);
+        assert!(restored.token("https://huangguoai.com").is_none());
+        assert_eq!(before, std::fs::read(dir.join("session.json")).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
@@ -76,6 +97,12 @@ impl SessionStore {
     pub fn token(&self, origin: &str) -> Option<String> {
         let cur = self.current.lock().unwrap();
         (cur.origin == origin && !cur.token.is_empty()).then(|| cur.token.clone())
+    }
+
+    /// 只暴露会话所属站点，不暴露凭据；无站点的旧会话不能用于自动恢复。
+    pub fn authenticated_origin(&self) -> Option<String> {
+        let cur = self.current.lock().unwrap();
+        (!cur.token.is_empty() && !cur.origin.is_empty()).then(|| cur.origin.clone())
     }
 
     pub fn user(&self, origin: &str) -> serde_json::Value {

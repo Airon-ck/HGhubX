@@ -32,6 +32,13 @@ function stopTimer() {
   timer = 0;
 }
 
+/** 会话保护由后端决定；查询不会把凭据发给其他站点。 */
+async function sessionProtected(): Promise<boolean> {
+  const boot = await api.boot();
+  if (boot.line_restored) window.dispatchEvent(new Event("hg:line-changed"));
+  return boot.session_protected === true || boot.logged_in === true || !!boot.user?.id;
+}
+
 function schedule(delay: number) {
   stopTimer();
   if (!autoLineEnabled()) return;
@@ -71,6 +78,11 @@ export async function pickLine(reason: string, force = false): Promise<void> {
   let down = false;
   try {
     await cancellation;
+    if (!autoLineEnabled()) return;
+    if (await sessionProtected()) {
+      logLine(`[line] auto(${reason}) session-pinned, keep authenticated origin`);
+      return;
+    }
     if (!autoLineEnabled()) return;
     const result = await api.lineAuto();
     if (result.cancelled || !autoLineEnabled()) return;
@@ -112,6 +124,8 @@ async function tryMain(reason: string): Promise<void> {
   try {
     await cancellation;
     if (!autoLineEnabled()) return;
+    if (await sessionProtected()) return;
+    if (!autoLineEnabled()) return;
     const result = await api.lineTryMain();
     if (result.cancelled || !autoLineEnabled()) return;
     logLine(`[line] main(${reason}) ok=${result.probe.ok} ms=${result.probe.ms} switched=${result.switched}`);
@@ -136,6 +150,11 @@ async function check(reason: string): Promise<void> {
   }
   checking = true;
   try {
+    if (await sessionProtected()) {
+      schedule(HEALTH_STEPS[step]);
+      return;
+    }
+    if (!autoLineEnabled()) return;
     const health = await api.lineHealth();
     if (health.ok) {
       downStreak = 0;
@@ -175,6 +194,17 @@ function attach() {
   });
   window.addEventListener("online", () => { step = 0; void pickLine("online"); });
   window.addEventListener("offline", () => schedule(30_000));
+  window.addEventListener("hg:auth-changed", (event) => {
+    stopTimer();
+    const loggedIn = (event as CustomEvent<{ loggedIn: boolean }>).detail?.loggedIn;
+    const pending = cancellation.then(() => api.lineCancel());
+    cancellation = pending.catch((error) => { logLine(`[line] auth cancellation failed: ${(error as Error).message}`); });
+    void cancellation.then(() => {
+      if (!autoLineEnabled()) return;
+      if (loggedIn === false) void pickLine("logout", true);
+      else schedule(HEALTH_STEPS[0]);
+    });
+  });
   window.addEventListener("hg:proxy-changed", () => {
     // Backend invalidates outstanding selections on save. Keep the selected
     // line and let a fresh health check evaluate the new route after settling.

@@ -172,6 +172,8 @@ type Store = {
   /** 记一条观看记录；`ep/t/dur` 省略时保留原进度，`ep` 变了就把进度归零 */
   addHistory: (id: number, ep?: number, t?: number, dur?: number) => void;
   clearHistory: () => void;
+  persistenceError: string | null;
+  retryPersist: () => void;
   toggleFollowLocal: (uid: number) => boolean;
   theater: boolean; setTheater: (v: boolean | ((p: boolean) => boolean)) => void;
   fs: boolean; setFs: (v: boolean | ((p: boolean) => boolean)) => void;
@@ -200,7 +202,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const themeRef = useRef(theme);
   const [tab, setTabRaw] = useState<Tab>("home");
   const [stack, setStack] = useState<Page[]>([]);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
+  const authVersion = useRef(0);
+  const setUser = useCallback((next: User | null) => {
+    authVersion.current++;
+    setUserState(next);
+    window.dispatchEvent(new CustomEvent("hg:auth-changed", { detail: { loggedIn: !!next } }));
+  }, []);
   const [loginOpen, setLoginOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [lineEpoch, setLineEpoch] = useState(0);
@@ -212,6 +220,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [strictSecurityReady, setStrictSecurityReady] = useState(false);
   const [securityPending, setSecurityPending] = useState(false);
   const toastSeq = useRef(0);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const [persistRetry, setPersistRetry] = useState(0);
+  const persistenceFailed = useRef(false);
+  const retryPersist = useCallback(() => setPersistRetry((value) => value + 1), []);
 
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -241,24 +253,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setThemeState(resolved);
   }, []);
 
+  const toast = useCallback((msg: string, icon?: Toast["icon"]) => {
+    const id = ++toastSeq.current;
+    setToasts((t) => [...t.slice(-2), { id, msg, icon }]);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2200);
+  }, []);
+
   useEffect(() => {
-    try { localStorage.setItem(LS, JSON.stringify(p)); } catch { /* ignore */ }
-  }, [p]);
+    try {
+      localStorage.setItem(LS, JSON.stringify(p));
+      setPersistenceError(null);
+      if (persistenceFailed.current) toast("本地数据已保存", "ok");
+      persistenceFailed.current = false;
+    } catch (error) {
+      const reason = error instanceof DOMException && error.name === "QuotaExceededError"
+        ? "本地存储空间不足" : "本地数据保存失败";
+      setPersistenceError(`${reason}，本次变化尚未保存。请保持应用打开，检查存储权限或空间后重试。`);
+      if (!persistenceFailed.current) toast("本地数据尚未保存，请到“我的”重试保存", "info");
+      persistenceFailed.current = true;
+    }
+  }, [p, persistRetry, toast]);
 
   useEffect(() => {
     let request = 0;
     let active = true;
+    let lastWarning: string | null = null;
     const readBoot = () => {
       const current = ++request;
+      const auth = authVersion.current;
       void api.boot().then((r) => {
-        if (!active || current !== request) return;
-        setUser(r.user && (r.user as User).id ? r.user as User : null);
+        if (!active || current !== request || auth !== authVersion.current) return;
+        setUserState(r.user && (r.user as User).id ? r.user as User : null);
         if (typeof r.strict_security === "boolean") {
           setStrictSecurityState(r.strict_security);
           setHtmlStrictSecurity(r.strict_security);
           setStrictSecurityReady(true);
         }
         setCliRelaxed(!!r.cli_relaxed);
+        if (r.session_warning && r.session_warning !== lastWarning) toast(r.session_warning, "info");
+        lastWarning = r.session_warning || null;
+        if (r.line_restored) window.dispatchEvent(new Event("hg:line-changed"));
       }).catch(() => { /* 离线也能用 */ });
     };
     readBoot();
@@ -269,7 +303,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("hg:line-changed", readBoot);
       window.removeEventListener("hg:proxy-changed", readBoot);
     };
-  }, []);
+  }, [toast]);
 
   const setStrictSecurity = useCallback(async (on: boolean) => {
     if (!strictSecurityReady) throw new Error("安全设置尚未读取，请重新启动应用");
@@ -283,11 +317,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [strictSecurityReady]);
 
-  const toast = useCallback((msg: string, icon?: Toast["icon"]) => {
-    const id = ++toastSeq.current;
-    setToasts((t) => [...t.slice(-2), { id, msg, icon }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2200);
-  }, []);
   /** 自动选线切换成功后由 `autoLine.ts` 派发，这里只负责显示 */
   useEffect(() => {
     const onLine = (e: Event) => {
@@ -376,7 +405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dur: dur ?? prev?.dur ?? 0,
         at: Date.now(),
       };
-      return { ...s, history: [entry, ...s.history.filter((x) => x.id !== id)].slice(0, 80) };
+      return { ...s, history: [entry, ...s.history.filter((x) => x.id !== id)] };
     });
   }, []);
   const clearHistory = useCallback(() => setP((s) => ({ ...s, history: [] })), []);
@@ -433,6 +462,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isLiked: (id) => p.likes.includes(id),
     isFav: (id) => p.favs.includes(id),
     toggleLikeLocal, toggleFavLocal, toggleFollowLocal, addHistory, clearHistory,
+    persistenceError, retryPersist,
     muted: p.muted, setMuted, volume: p.volume, setVolume, theater, setTheater, fs, setFs, clean, setClean,
     muteOnStartup: p.muteOnStartup, setMuteOnStartup,
     swipeEp: p.swipeEp, setSwipeEp,
@@ -443,7 +473,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [theme, themePreference, setTheme, tab, setTab, stack, push, pop, user, loginOpen, logout,
     p, toggleLikeLocal, toggleFavLocal, toggleFollowLocal, addHistory, clearHistory,
     setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setVolume, addSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
-    toasts, toast, lineEpoch, theater, setTheater, fs, setFs, clean, setClean]);
+    toasts, toast, lineEpoch, theater, setTheater, fs, setFs, clean, setClean, persistenceError, retryPersist]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

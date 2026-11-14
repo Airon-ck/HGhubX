@@ -101,6 +101,13 @@ html.theme-light {
 .ios-poster:active .ios-poster-art { opacity:.8; }
 .ios-poster-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:10px; color:var(--p-on); font-size:15px; line-height:1.4; font-weight:600; letter-spacing:-.2px; }
 .ios-poster-subtitle { color:var(--p-mut); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; line-height:1.5; margin-top:4px; }
+/* 收藏与历史始终预留两行标题及一行标签，详情逐项返回时行位置不变。 */
+.ios-profile-loading { height:28px; margin-bottom:8px; display:flex; align-items:center; color:var(--p-mut); font-size:13px; }
+.ios-profile-item .ios-poster,.ios-profile-placeholder { display:grid; grid-template-rows:auto auto 23.5px; }
+.ios-profile-item .ios-poster-title { min-height:2.8em; }
+.ios-profile-copy-space { margin-top:10px; min-height:2.8em; font-size:15px; line-height:1.4; }
+.ios-profile-placeholder-art { width:100%; aspect-ratio:3/4; border-radius:22px; }
+.ios-profile-placeholder-art.is-failed { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:12px; background:var(--p-s3); color:var(--p-mut); font-size:13px; text-align:center; }
 .ios-row-card { flex:none; width:clamp(136px,12vw,180px); scroll-snap-align:start; min-width:0; }
 .ios-rank-row { display:flex; align-items:center; gap:14px; text-align:left; padding:16px; width:100%; border-radius:22px; background:var(--p-s1); margin-bottom:12px; }
 .ios-rank-number { font-size:22px; color:var(--p-dim); font-variant-numeric:tabular-nums; flex:none; width:30px; }
@@ -205,6 +212,7 @@ html.theme-light {
   .ios-heading-icon { width:38px; height:38px; }
   .ios-media-grid { gap:22px 12px; }
   .ios-poster-title { font-size:14px; }
+  .ios-profile-copy-space { font-size:14px; }
   .ios-rank-row { gap:9px; padding:12px; }
   .ios-rank-metric { flex-direction:column; align-items:end; }
 }

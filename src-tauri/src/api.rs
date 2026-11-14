@@ -63,6 +63,48 @@ pub async fn net_diag() -> Result<Value, String> {
 // invalidates older probes; applying a result is serialized with manual writes.
 static LINE_SELECTION: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
 
+fn automatic_line_target(session: &SessionStore, candidate: &str) -> String {
+    session.authenticated_origin().unwrap_or_else(|| candidate.to_owned())
+}
+
+fn protected_auto_result(previous: &str, current: &str) -> Value {
+    json!({
+        "previous": previous, "base": current, "switched": previous != current,
+        "cancelled": false, "session_protected": true,
+        "pick": {"base": current, "tier": if current == crate::net::DEFAULT_BASE {"main"} else {"mirror"},
+            "ms": 0, "reason": "session-pinned", "candidates": []}
+    })
+}
+
+/// 恢复被旧版自动选线错开的会话；公开发布页验证不会携带账号凭据。
+async fn restore_session_line(api: &Api) -> Result<bool, String> {
+    let Some(origin) = api.session.authenticated_origin() else { return Ok(false); };
+    if origin == base() { return Ok(false); }
+    if crate::net::normalize_base(&origin).as_deref() != Some(origin.as_str()) {
+        return Err("已保存的登录站点无效，原会话已保留，请手动选择可信站点重新登录".into());
+    }
+    let selection = begin_line_selection()?;
+    if !crate::net::trusted_auth_origin(&origin) {
+        if crate::lines::verify_published_origin(&origin).await.is_err() {
+            let generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
+            if *generation != selection || api.session.authenticated_origin().as_deref() != Some(origin.as_str()) {
+                return Ok(false);
+            }
+            return Err("原登录站点暂未通过可信发布页验证，原会话已保留，请稍后重试".into());
+        }
+    }
+    let generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
+    if *generation != selection || api.session.authenticated_origin().as_deref() != Some(origin.as_str()) {
+        return Ok(false);
+    }
+    if !crate::net::trusted_auth_origin(&origin) {
+        return Err("原登录站点暂不可用，原会话已保留，请稍后重试".into());
+    }
+    let previous = base();
+    crate::net::set_base(&origin)?;
+    Ok(previous != origin)
+}
+
 fn begin_line_selection() -> Result<u64, String> {
     let mut generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     *generation = generation.wrapping_add(1);
@@ -160,7 +202,12 @@ pub async fn line_probe(urls: Vec<String>) -> Result<Value, String> {
 ///
 /// 保留按 origin 隔离的会话，不会把旧站点 token 发送给新站点。
 #[tauri::command]
-pub async fn line_auto() -> Result<Value, String> {
+pub async fn line_auto(state: State<'_, Api>) -> Result<Value, String> {
+    if state.session.authenticated_origin().is_some() {
+        let previous = base();
+        restore_session_line(&state).await?;
+        return Ok(protected_auto_result(&previous, &base()));
+    }
     let selection = begin_line_selection()?;
     crate::net::refresh_client();
     let pick = crate::lines::auto_pick().await;
@@ -172,6 +219,10 @@ pub async fn line_auto() -> Result<Value, String> {
     let mut switched = false;
     let generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     let previous = base();
+    let chosen = automatic_line_target(&state.session, &chosen);
+    if state.session.authenticated_origin().is_some() {
+        return Ok(protected_auto_result(&previous, &previous));
+    }
     if *generation == selection
         && pick.get("reason").and_then(Value::as_str) != Some("all-down")
         && !chosen.is_empty() && chosen != previous {
@@ -192,17 +243,24 @@ pub async fn line_auto() -> Result<Value, String> {
 /// 和 [`line_auto`] 的分工：[`line_auto`] 是「整体比一次」，要抓发布页；
 /// 这个只问一句「主站现在通不通」，代价一个请求，可以频繁调用。
 #[tauri::command]
-pub async fn line_try_main() -> Result<Value, String> {
+pub async fn line_try_main(state: State<'_, Api>) -> Result<Value, String> {
+    if state.session.authenticated_origin().is_some() {
+        let previous = base();
+        restore_session_line(&state).await?;
+        return Ok(json!({"previous":previous,"base":base(),"switched":previous!=base(),"cancelled":false,
+            "session_protected":true,"probe":{"ok":false,"base":crate::net::DEFAULT_BASE,"tier":"main","ms":0,"status":null}}));
+    }
     let selection = begin_line_selection()?;
     crate::net::refresh_client();
     let probe = crate::lines::try_main().await;
     let mut switched = false;
     let generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     let previous = base();
-    if *generation == selection && probe.get("ok").and_then(Value::as_bool).unwrap_or(false) {
-        let chosen = probe.get("base").and_then(Value::as_str).unwrap_or_default();
+    let protected = state.session.authenticated_origin().is_some();
+    if *generation == selection && !protected && probe.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+        let chosen = automatic_line_target(&state.session, probe.get("base").and_then(Value::as_str).unwrap_or_default());
         if !chosen.is_empty() && chosen != previous {
-            let next = crate::net::set_base(chosen)?;
+            let next = crate::net::set_base(&chosen)?;
             switched = next != previous;
         }
     }
@@ -212,61 +270,8 @@ pub async fn line_try_main() -> Result<Value, String> {
         "switched": switched,
         "probe": probe,
         "cancelled": *generation != selection,
+        "session_protected": protected,
     }))
-}
-
-/* ───────────────────────── 更新检查 ───────────────────────── */
-
-const REPO: &str = "zxsos/HGhubX";
-
-fn ver_parts(v: &str) -> Vec<u64> {
-    v.trim()
-        .trim_start_matches(['v', 'V'])
-        .split(['.', '-', '+'])
-        .map(|s| s.trim().parse::<u64>().unwrap_or(0))
-        .collect()
-}
-
-/// 只比较数字段：`v1.2.0` > `1.1.9`；解析不出的段按 0 处理。
-fn is_newer(latest: &str, current: &str) -> bool {
-    let (a, b) = (ver_parts(latest), ver_parts(current));
-    for i in 0..a.len().max(b.len()) {
-        let x = *a.get(i).unwrap_or(&0);
-        let y = *b.get(i).unwrap_or(&0);
-        if x != y {
-            return x > y;
-        }
-    }
-    false
-}
-
-/// 从 tag / name 里取出 `x.y.z`。
-///
-/// 我们的 tag 是 `hgfix-1.2.1-r5`，上游是 `v1.2.0`，release name 是 `HGhubX 1.2.1+hg.1`。
-/// 直接拿去比会从第一位就判负（`hgfix-1` 解析成 0），所以先抠出版本号。
-fn version_in(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if !chars[i].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        let mut dots = 0;
-        let mut j = i;
-        while j < chars.len() && (chars[j].is_ascii_digit() || (chars[j] == '.' && dots < 2)) {
-            if chars[j] == '.' {
-                dots += 1;
-            }
-            j += 1;
-        }
-        if dots == 2 {
-            return chars[start..j].iter().collect();
-        }
-        i = j.max(i + 1);
-    }
-    String::new()
 }
 
 /// 线路体检：探一次 `/api/videos`，和自动选线用同一个判据。
@@ -274,117 +279,23 @@ fn version_in(text: &str) -> String {
 pub async fn line_health() -> Result<Value, String> {
     Ok(crate::lines::health().await)
 }
-/// 对比 GitHub Release 的 tag 与当前版本（未认证 60 次/小时/IP，够用）。
+/// 本地定制构建关闭在线更新；保留旧 IPC 名称，调用时不发送任何网络请求。
 #[tauri::command]
 pub async fn check_update() -> Result<Value, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp = crate::net::get(
-        &url,
-        std::time::Duration::from_secs(12),
-        Some("application/vnd.github+json"),
-        None,
-    )
-    .await?;
-
-    let status = resp.status();
-    if status.as_u16() == 404 {
-        // 还没发过 release
-        return Ok(json!({
-            "current": current, "latest": "", "has_update": false,
-            "url": format!("https://github.com/{REPO}/releases"),
-        }));
-    }
-    if !status.is_success() {
-        return Err(format!("GitHub 返回 HTTP {status}"));
-    }
-
-    let v: Value = resp.json().await.map_err(|e| crate::net::err_text(&e))?;
-    let tag = v
-        .get("tag_name")
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
-    let html = v
-        .get("html_url")
-        .and_then(|x| x.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("https://github.com/{REPO}/releases"));
-    let notes = v.get("body").and_then(|x| x.as_str()).unwrap_or("");
-    // tag 是 `hgfix-1.2.1-r5`，不能直接拿整串比大小
-    let latest = {
-        let found = version_in(&tag);
-        if found.is_empty() {
-            tag.trim_start_matches(['v', 'V']).to_string()
-        } else {
-            found
-        }
-    };
-
-    // 顺手把「这个平台该下哪个包」挑出来，前端好直接应用内更新
-    let assets = v.get("assets").and_then(Value::as_array).cloned().unwrap_or_default();
-    let asset = assets
-        .iter()
-        .filter_map(|a| {
-            let name = a.get("name").and_then(Value::as_str)?;
-            let url = a.get("browser_download_url").and_then(Value::as_str)?;
-            Some((name.to_string(), url.to_string()))
-        })
-        .filter(|(n, _)| asset_rank(n) > 0)
-        .max_by_key(|(n, _)| asset_rank(n));
+    let current = env!("CARGO_PKG_VERSION");
     Ok(json!({
         "current": current,
-        "latest": latest,
-        "tag": tag,
-        "has_update": !latest.is_empty() && is_newer(&latest, &current),
-        "asset": asset.map(|(name, url)| json!({ "name": name, "url": url })),
-        "url": html,
-        "name": v.get("name").and_then(|x| x.as_str()).unwrap_or(""),
-        "published_at": v.get("published_at").and_then(|x| x.as_str()).unwrap_or(""),
-        "notes": notes.chars().take(800).collect::<String>(),
+        "latest": current,
+        "has_update": false,
+        "enabled": false,
+        "reason": "local_build",
+        "asset": null,
+        "url": "",
+        "notes": "在线更新已关闭，后续通过本地重新打包升级。",
     }))
 }
 
 /// 用系统默认浏览器打开链接（只允许 http/https）。
-/// 这个平台该更新哪个包，数字越大越优先。
-///
-/// 安卓的 release 里同时有 arm64 / arm(v7) / x86_64 三个 apk，光看「是不是 apk」
-/// 会先撞上 armv7 那个，64 位机器就降到 32 位跑了。所以按架构给分，取最高。
-fn asset_rank(name: &str) -> u8 {
-    let n = name.to_ascii_lowercase();
-    if cfg!(target_os = "android") {
-        if !n.ends_with(".apk") {
-            0
-        } else if cfg!(target_arch = "aarch64") {
-            if n.contains("arm64") || n.contains("aarch64") {
-                3
-            } else {
-                1
-            }
-        } else if cfg!(target_arch = "x86_64") {
-            if n.contains("x86_64") {
-                3
-            } else {
-                1
-            }
-        } else if n.contains("x86") || n.contains("arm64") {
-            1
-        } else {
-            2
-        }
-    } else if cfg!(target_os = "windows") {
-        if n.ends_with(".exe") { 3 } else { 0 }
-    } else if cfg!(target_os = "macos") {
-        if n.ends_with(".dmg") { 3 } else { 0 }
-    } else if n.ends_with(".deb") {
-        3
-    } else if n.ends_with(".appimage") {
-        2
-    } else {
-        0
-    }
-}
-
 #[tauri::command]
 pub async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let target = crate::network_policy::parse_target(&url)?;
@@ -525,6 +436,9 @@ fn request_ios_orientation(landscape: bool) {
 
 #[tauri::command]
 pub async fn app_boot(state: State<'_, Api>) -> Result<Value, String> {
+    let restored = restore_session_line(&state).await;
+    let mut session_warning = restored.as_ref().err().cloned();
+    let line_restored = restored.unwrap_or(false);
     let origin = base();
     if crate::network_policy::strict_security()
         && state.session.token(&origin).is_some()
@@ -535,12 +449,18 @@ pub async fn app_boot(state: State<'_, Api>) -> Result<Value, String> {
     let origin = base();
     let credentials_allowed = !crate::network_policy::strict_security()
         || crate::net::trusted_auth_origin(&origin);
+    if !credentials_allowed && state.session.authenticated_origin().is_some() && session_warning.is_none() {
+        session_warning = Some("登录站点暂未通过信任验证，原会话已保留，请稍后重试".to_string());
+    }
     Ok(json!({
         "user": if credentials_allowed { state.session.user(&origin) } else { Value::Null },
         "logged_in": credentials_allowed && state.session.token(&origin).is_some(),
         "base": origin,
         "strict_security": crate::network_policy::strict_security(),
         "cli_relaxed": crate::network_policy::cli_strict_override() == Some(false),
+        "session_protected": state.session.authenticated_origin().is_some(),
+        "line_restored": line_restored,
+        "session_warning": session_warning,
     }))
 }
 
@@ -577,9 +497,11 @@ pub async fn api_login(
         .ok_or_else(|| "登录返回缺少 token".to_string())?
         .to_string();
     let user = data.get("user").cloned().unwrap_or(Value::Null);
+    let mut generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     if base() != origin {
         return Err("登录期间线路已变化，请重新登录".into());
     }
+    *generation = generation.wrapping_add(1);
     state.session.set(&origin, token, user.clone());
     Ok(json!({ "user": user }))
 }
@@ -614,9 +536,11 @@ pub async fn api_register(
         .ok_or_else(|| "注册返回缺少 token".to_string())?
         .to_string();
     let user = data.get("user").cloned().unwrap_or(Value::Null);
+    let mut generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     if base() != origin {
         return Err("注册期间线路已变化，请重新登录".into());
     }
+    *generation = generation.wrapping_add(1);
     state.session.set(&origin, token, user.clone());
     Ok(json!({ "user": user }))
 }
@@ -633,7 +557,11 @@ pub async fn api_logout(state: State<'_, Api>) -> Result<Value, String> {
         token.as_deref(),
     )
     .await;
-    state.session.clear();
+    let mut generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
+    if token.is_some() && state.session.token(&origin) == token {
+        *generation = generation.wrapping_add(1);
+        state.session.clear();
+    }
     Ok(json!({ "ok": true }))
 }
 
@@ -642,10 +570,14 @@ pub async fn api_me(state: State<'_, Api>) -> Result<Value, String> {
     let origin = base();
     let token = state.session.token(&origin);
     let me = edge(&origin, "GET", "/api/account/me", None, token.as_deref()).await?;
+    let _generation = LINE_SELECTION.lock().map_err(|_| "线路选择锁失败")?;
     if base() != origin {
         return Err("读取账号期间线路已变化".into());
     }
-    if let Some(token) = state.session.token(&origin) {
+    if state.session.token(&origin) != token {
+        return Err("读取账号期间登录状态已变化，请重试".into());
+    }
+    if let Some(token) = token {
         state.session.set(&origin, token, me.clone());
     }
     Ok(me)
@@ -685,17 +617,41 @@ pub async fn api_original_videos(
 
 /* ───────────────────────── 专题 / 标签 ───────────────────────── */
 
+fn topic_page_query(page: Option<u32>, size: Option<u32>) -> String {
+    format!(
+        "page={}&size={}",
+        page.unwrap_or(1).max(1),
+        size.unwrap_or(20).clamp(1, 100)
+    )
+}
+
 /// 专题列表：`/api/topics` 返回 data.items（标题/封面/简介/收录数）。
 #[tauri::command]
-pub async fn api_topics(state: State<'_, Api>) -> Result<Value, String> {
-    state.get("/api/topics?size=100").await
+pub async fn api_topics(
+    state: State<'_, Api>,
+    page: Option<u32>,
+    size: Option<u32>,
+) -> Result<Value, String> {
+    state
+        .get(&format!("/api/topics?{}", topic_page_query(page, size)))
+        .await
 }
 
 /// 专题详情：`/api/topics/{slug}` 返回 data = { topic, videos, related }。
 #[tauri::command]
-pub async fn api_topic(state: State<'_, Api>, slug: String) -> Result<Value, String> {
+pub async fn api_topic(
+    state: State<'_, Api>,
+    slug: String,
+    page: Option<u32>,
+    size: Option<u32>,
+) -> Result<Value, String> {
     let encoded: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
-    state.get(&format!("/api/topics/{encoded}")).await
+    state
+        .get(&format!(
+            "/api/topics/{encoded}?{}",
+            topic_page_query(page, size)
+        ))
+        .await
 }
 
 /// 标签分组：`/api/tags` 返回 data.categories[]，每个含 tags[]（name/slug/hot_score）。
@@ -1047,8 +1003,71 @@ pub async fn api_user_videos(
 }
 #[cfg(test)]
 mod tests {
-    use super::{is_newer, version_in};
+    use super::{automatic_line_target, check_update, restore_session_line, topic_page_query, Api, SessionStore};
     use serde_json::Value;
+
+    #[tokio::test]
+    async fn invalid_saved_origin_cannot_restore_or_discard_credentials() {
+        let api = Api::new();
+        let previous = crate::net::base();
+        api.session.set("http://127.0.0.1", "fixture-token".into(), serde_json::json!({"id":17}));
+        assert!(restore_session_line(&api).await.is_err());
+        assert_eq!(crate::net::base(), previous);
+        assert_eq!(api.session.authenticated_origin().as_deref(), Some("http://127.0.0.1"));
+        assert!(api.session.token(&previous).is_none());
+    }
+
+    #[tokio::test]
+    async fn current_binding_and_guest_boot_do_not_change_line() {
+        let api = Api::new();
+        let previous = crate::net::base();
+        assert!(!restore_session_line(&api).await.unwrap());
+        api.session.set(&previous, "fixture-token".into(), serde_json::json!({"id":17}));
+        assert!(!restore_session_line(&api).await.unwrap());
+        assert_eq!(crate::net::base(), previous);
+        assert!(api.session.token(&previous).is_some());
+    }
+
+    #[test]
+    fn automatic_selection_keeps_authenticated_origin() {
+        let session = SessionStore::new();
+        session.set("https://mirror.example", "fixture-token".into(), serde_json::json!({"id":17}));
+        assert_eq!(automatic_line_target(&session, "https://huangguoai.com"), "https://mirror.example");
+        assert!(session.token("https://huangguoai.com").is_none());
+        assert!(session.token("https://mirror.example").is_some());
+    }
+
+    #[tokio::test]
+    async fn automatic_selection_rechecks_login_after_probe() {
+        let session = std::sync::Arc::new(SessionStore::new());
+        let (ready, wait) = tokio::sync::oneshot::channel();
+        let pending = session.clone();
+        let probe = tokio::spawn(async move {
+            wait.await.unwrap();
+            automatic_line_target(&pending, "https://huangguoai.com")
+        });
+        session.set("https://mirror.example", "new-fixture-token".into(), serde_json::json!({"id":17}));
+        ready.send(()).unwrap();
+        assert_eq!(probe.await.unwrap(), "https://mirror.example");
+    }
+
+    #[test]
+    fn automatic_selection_respects_relogin_and_logout() {
+        let session = SessionStore::new();
+        assert_eq!(automatic_line_target(&session, "https://huangguoai.com"), "https://huangguoai.com");
+        session.set("https://new.example", "fixture-token".into(), serde_json::json!({"id":18}));
+        assert_eq!(automatic_line_target(&session, "https://old.example"), "https://new.example");
+        session.clear();
+        assert_eq!(automatic_line_target(&session, "https://huangguoai.com"), "https://huangguoai.com");
+    }
+
+    #[test]
+    fn topic_pagination_preserves_page_and_bounds_size() {
+        assert_eq!(topic_page_query(None, None), "page=1&size=20");
+        assert_eq!(topic_page_query(Some(2), Some(20)), "page=2&size=20");
+        assert_eq!(topic_page_query(Some(0), Some(0)), "page=1&size=1");
+        assert_eq!(topic_page_query(Some(7), Some(u32::MAX)), "page=7&size=100");
+    }
 
     #[test]
     fn frontend_cannot_bypass_url_policy_with_opener_commands() {
@@ -1089,25 +1108,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn compares_versions() {
-        assert!(is_newer("v1.0.2", "1.0.1"));
-        assert!(is_newer("v1.1", "1.0.9"));
-        assert!(is_newer("1.0.10", "1.0.9"));
-        assert!(!is_newer("v1.0.1", "1.0.1"));
-        assert!(!is_newer("v0.9.9", "1.0.1"));
-        assert!(!is_newer("", "1.0.1"));
-    }
-    /// tag 不是纯版本号：`hgfix-1.2.1-r5` 整串拿去比会从第一位判负（`hgfix-1` 解析成 0），
-    /// 结果就是「永远没有新版本」。所以先抠出 `x.y.z` 再比。
-    #[test]
-    fn reads_version_out_of_tag() {
-        assert_eq!(version_in("hgfix-1.2.1-r5"), "1.2.1");
-        assert_eq!(version_in("v1.2.0"), "1.2.0");
-        assert_eq!(version_in("HGhubX 1.2.1+hg.1"), "1.2.1");
-        assert_eq!(version_in("release-notes"), "");
-        assert!(is_newer(&version_in("hgfix-1.2.2-r6"), "1.2.1+hg.1"));
-        assert!(is_newer(&version_in("hgfix-1.10.0-r9"), "1.9.9+hg.1"));
-        assert!(!is_newer(&version_in("hgfix-1.2.1-r5"), "1.2.1+hg.1"));
+    #[tokio::test]
+    async fn local_build_update_check_is_disabled_and_has_no_download_target() {
+        let result = check_update().await.unwrap();
+        assert_eq!(result["current"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(result["latest"], result["current"]);
+        assert_eq!(result["has_update"], false);
+        assert_eq!(result["enabled"], false);
+        assert_eq!(result["reason"], "local_build");
+        assert!(result["asset"].is_null());
+        assert_eq!(result["url"], "");
+        assert_eq!(check_update().await.unwrap(), result);
     }
 }
