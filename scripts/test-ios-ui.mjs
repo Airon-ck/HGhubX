@@ -255,7 +255,7 @@ try {
       result.posterWidth = Math.round(await page.getByRole("button", { name: titles[0], exact: true }).evaluate(el => el.getBoundingClientRect().width));
       await shot("favorites");
       const profileSegment = page.getByRole("group", { name: "我的内容", exact: true });
-      await assertSlider(profileSegment, 2, 0, "profile:我的收藏");
+      await assertSlider(profileSegment, 3, 0, "profile:我的收藏");
       const linkGeometry = () => profileLinks.evaluate(el => {
         const parent = el.getBoundingClientRect();
         return { x: parent.x, width: parent.width, height: parent.height, columns: [...el.children].map(child => {
@@ -276,13 +276,15 @@ try {
           assert(Math.abs(column[property] - linksBefore.columns[index][property]) < 1, `${label}: shortcut ${index + 1} keeps its ${property}`);
         return after;
       };
+      await profileSegment.getByRole("button", { name: "我的点赞", exact: true }).click();
+      await assertSlider(profileSegment, 3, 1, "profile:我的点赞");
       await profileSegment.getByRole("button", { name: "观看历史", exact: true }).click();
-      await assertSlider(profileSegment, 2, 1, "profile:观看历史");
+      await assertSlider(profileSegment, 3, 2, "profile:观看历史");
       await page.getByText("第 3 集 · 0:55", { exact: true }).waitFor();
       assert.equal(await page.getByRole("button", { name: titlePattern }).count(), 1);
       const linksHistory = await assertStableLinks("History switch");
       await profileSegment.getByRole("button", { name: "我的收藏", exact: true }).click();
-      await assertSlider(profileSegment, 2, 0, "profile:我的收藏 restored");
+      await assertSlider(profileSegment, 3, 0, "profile:我的收藏 restored");
       await page.getByRole("button", { name: titles[1], exact: true }).waitFor();
       const linksRestored = await assertStableLinks("Collection switch");
       result.profileLinks = { before: linksBefore, history: linksHistory, restored: linksRestored };
