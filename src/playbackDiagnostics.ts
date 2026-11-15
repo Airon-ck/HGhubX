@@ -21,6 +21,11 @@ const listeners = new Set<() => void>();
 const session = globalThis.crypto?.randomUUID?.() ?? `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let init: Promise<void> | undefined;
 let queue: Entry[] = [];
+let dropped = 0;
+const QUEUE_LIMIT = 511; // 留一个位置记录溢出，整批最多 512 条。
+const SEEK_EVENTS = new Set(["seek.request", "seek.timeout", "seek.resumed", "seek.ready", "seek.rejected", "seek.noop", "seek.superseded"]);
+const priority = (entry: Entry) => SEEK_EVENTS.has(entry.event) ? 2
+  : entry.event.startsWith("recovery.") || (entry.event === "hls.error" && entry.data.fatal === true) ? 1 : 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writing: Promise<void> = Promise.resolve();
 let nextPlayer = 0;
@@ -34,18 +39,25 @@ export const playbackLogEnabled = () => state.enabled && !state.pending && !stat
 
 export function tracePlayback(event: string, data: Data = {}) {
   if (!playbackLogEnabled()) return;
-  // Bounded batches; sustained dragging must not create unlimited IPC or disk work.
-  if (queue.length >= 512) {
-    queue.splice(0, queue.length - 510);
-    queue.unshift({ event: "queue.dropped", data: { session } });
+  const entry = { event, data: { ...data, session, at: new Date().toISOString(), mono_ms: Math.round(performance.now()) } };
+  // 高频普通事件不能淘汰当前 seek 的生命周期；同优先级满载时保留较新的事件。
+  if (queue.length >= QUEUE_LIMIT) {
+    const lowest = Math.min(...queue.map(priority));
+    dropped++;
+    if (priority(entry) < lowest) return;
+    queue.splice(queue.findIndex(item => priority(item) === lowest), 1);
   }
-  queue.push({ event, data: { ...data, session, at: new Date().toISOString(), mono_ms: Math.round(performance.now()) } });
+  queue.push(entry);
   if (!timer) timer = setTimeout(() => { void flushPlaybackLog(); }, 250);
 }
 
 export async function flushPlaybackLog() {
   clearTimeout(timer); timer = undefined;
   const entries = queue; queue = [];
+  if (dropped) {
+    entries.push({ event: "queue.dropped", data: { count: dropped, session, at: new Date().toISOString(), mono_ms: Math.round(performance.now()) } });
+    dropped = 0;
+  }
   writing = writing.catch(() => {}).then(async () => {
     for (let i = 0; i < entries.length; i += 128) await playbackLogApi.write(entries.slice(i, i + 128));
   });

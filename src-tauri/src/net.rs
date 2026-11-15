@@ -490,6 +490,29 @@ pub async fn get(
     get_with_dns(raw, timeout, accept, referer, false).await
 }
 
+/// 下载沿用同一代理、DNS 与重定向策略；正文采用空闲超时，不受播放请求的 20 秒总时长限制。
+pub async fn download_response(raw: &str, referer: &str, range: Option<(u64, Option<u64>)>, validator: Option<&str>) -> Result<reqwest::Response, String> {
+    let mut next = network_policy::parse_target(raw)?;
+    for hop in 0..=5 {
+        let host = next.host_str().unwrap_or("");
+        let public = MEDIA_DNS_ROUTES.lock().ok().is_some_and(|routes| routes.prefers_public(host, Instant::now()));
+        let (target, client) = client_for_dns(next.as_str(), public).await?;
+        let mut request = client.get(target.clone()).timeout(Duration::from_secs(24 * 3600))
+            .header("Accept-Encoding", "identity").header("Referer", referer);
+        if let Some((start, end)) = range {
+            request = request.header("Range", format!("bytes={start}-{}", end.map(|n| n.to_string()).unwrap_or_default()));
+            if let Some(value) = validator { request = request.header("If-Range", value); }
+        }
+        let response = tokio::time::timeout(Duration::from_secs(20), request.send()).await
+            .map_err(|_| "下载连接超时".to_string())?.map_err(|_| "下载连接失败，请检查网络或代理".to_string())?;
+        if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) { return Ok(response); }
+        if hop == 5 { return Err("下载重定向次数过多".into()); }
+        let location = response.headers().get("Location").and_then(|v| v.to_str().ok()).ok_or("下载重定向无效")?;
+        next = network_policy::redirect_target(&target, location)?;
+    }
+    Err("下载连接失败".into())
+}
+
 async fn get_with_dns(
     raw: &str,
     timeout: Duration,

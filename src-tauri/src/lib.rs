@@ -1,4 +1,5 @@
 mod api;
+mod downloads;
 #[cfg(any(target_os = "macos", target_os = "ios", test))]
 mod apple_proxy;
 mod env;
@@ -87,6 +88,11 @@ pub fn run() {
             let _ = (webview, payload);
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.handle().plugin(tauri_plugin_dialog::init())?;
+            let downloads_dir = app.path().app_data_dir()?.join("downloads");
+            let downloads = downloads::Downloads::load(downloads_dir.clone()).unwrap_or_else(|e| downloads::Downloads::unavailable(downloads_dir, e));
+            app.manage(downloads);
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
                 // 上次选择的线路（设置 → 线路）在启动时恢复
@@ -184,6 +190,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api::app_boot,
+            downloads::download_list,
+            downloads::download_add,
+            downloads::download_action,
             playback_log::playback_log_status,
             playback_log::playback_log_set,
             playback_log::playback_log_write,

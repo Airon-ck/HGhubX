@@ -89,10 +89,10 @@ export default function Settings({ onBack, wide }: { onBack: () => void; wide: b
             <div className="flex items-center gap-3 px-3.5 py-3">
               <span className="ios-setting-icon"><IBoltF size={16} /></span>
               <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">优先高清</div>
-                <div className="text-[12px] text-mut">有高清就用 HEVC，播不了会自动切回标准</div>
+                <div className="text-[14px] text-on">优先 HEVC 编码</div>
+                <div className="text-[12px] text-mut">有 HEVC 源时优先使用，播放失败切回主源；编码不代表分辨率</div>
               </div>
-              <Toggle on={preferHevc} onChange={setPreferHevc} label="优先高清" />
+              <Toggle on={preferHevc} onChange={setPreferHevc} label="优先 HEVC 编码" />
             </div>
           </Section>
 

@@ -1,12 +1,13 @@
+import DownloadPanel, { type DownloadContext } from "./DownloadPanel";
 import { Button, Image, SegmentedControl, Surface } from "./ios/controls";
 import { Loader } from "./ios/effects";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { api, cover, fmt, fmtTime, isMobile, logLine, mediaUrl } from "../api";
+import { api, cover, fmt, fmtTime, isMacos, isMobile, logLine, mediaUrl } from "../api";
 import type { Detail, Episode, Post, VideoCard } from "../types";
 import { useStore } from "../store";
 import { Avatar, Img, Sheet } from "./ui";
-import VideoSurface, { type VideoHandle } from "./VideoSurface";
+import VideoSurface, { type VideoHandle, type QualityState } from "./VideoSurface";
 import PlayerControls from "./PlayerControls";
 import PlaybackLock from "./PlaybackLock";
 import { ArticlePanel, CommentsPanel, EpisodesPanel } from "./Panels";
@@ -69,11 +70,14 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
 
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<VideoHandle>(null);
+  const [downloadContext, setDownloadContext] = useState<DownloadContext | null>(null);
   const [index, setIndex] = useState(startIndex);
   const [renderIndex, setRenderIndex] = useState(startIndex);
   const [epMap, setEpMap] = useState<Record<number, number>>(() => (startEp ? { [videoIds[startIndex]]: startEp } : {}));
   const [details, setDetails] = useState<Record<number, Detail>>({});
   const [playUrls, setPlayUrls] = useState<Record<string, string>>({});
+  const [quality, setQuality] = useState<QualityState>({ levels: [], selected: -1, currentLabel: "原始画质" });
+  const [mobileQualityOpen, setMobileQualityOpen] = useState(false);
   const [hevcUrls, setHevcUrls] = useState<Record<string, string>>({});
   const [proxyRetry, setProxyRetry] = useState(0);
   const [cards, setCards] = useState<Record<number, VideoCard>>({});
@@ -164,6 +168,29 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const mainUrl = playUrls[playKey] || "";
   const hevcUrl = hevcUrls[playKey] || "";
   const playUrl = preferHevc && hevcUrl ? hevcUrl : mainUrl;
+  const selectSource = (hevc: boolean) => {
+    if (pip.active) { toast("请先退出画中画，再切换编码源", "info"); return; }
+    const next = hevc && hevcUrl ? hevcUrl : mainUrl;
+    if (next !== playUrl) videoRef.current?.prepareSourceSwitch();
+    setPreferHevc(hevc); setMobileQualityOpen(false);
+  };
+  const openDownload = () => {
+    if (!isMacos || kind !== "video" || !curId) return;
+    const level = quality.selected >= 0 ? quality.levels.find(level => level.index === quality.selected)
+      : quality.levels.find(level => level.label === quality.currentLabel);
+    setDownloadContext({ videoId: curId, ep: curEp, title: detail?.title || cards[curId]?.title || "视频",
+      source: preferHevc && hevcUrl ? "hevc" : "main",
+      height: level && Number.isInteger(level.height) && level.height > 0 && level.height <= 16384 ? level.height : undefined,
+      levels: quality.levels.filter(level => Number.isInteger(level.height) && level.height > 0 && level.height <= 16384)
+        .map(level => ({ height: level.height, label: level.label })), hasHevc: !!hevcUrl });
+  };
+  const qualityOptions = [
+    ...(quality.levels.length > 1 ? [{ key: "auto", label: "自动", checked: quality.selected === -1, select: () => videoRef.current?.setQuality(-1) }] : []),
+    ...quality.levels.map(level => ({ key: `level-${level.index}`, label: level.label, checked: quality.selected === level.index || quality.levels.length === 1,
+      select: () => videoRef.current?.setQuality(level.index) })),
+    ...(hevcUrl ? [{ key: "main", label: "主源", checked: !preferHevc, select: () => selectSource(false) }, { key: "hevc", label: "HEVC 编码", checked: preferHevc, select: () => selectSource(true) }] : []),
+  ];
+
   useEffect(() => {
     const v = videoRef.current?.el() as PipVideo | undefined;
     if (!v || !playUrl) {
@@ -303,6 +330,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
    */
   const idxRef = useRef(startIndex);
   const swipeTimer = useRef(0);
+  const visibleIndex = useRef(startIndex);
 
   const resolveSwipe = useCallback((target: number) => {
     const prev = idxRef.current;
@@ -318,6 +346,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     if (!el) return;
     const h = el.clientHeight || 1;
     const i = Math.max(0, Math.min(videoIds.length - 1, Math.round(el.scrollTop / h)));
+    visibleIndex.current = i;
     if (isDesktop) setRenderIndex(i);
     if (onNearEnd && i >= videoIds.length - 3) onNearEnd();
     window.clearTimeout(swipeTimer.current);
@@ -737,7 +766,18 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     }
   }, []);
 
+  const lockVisibleVideo = useCallback((rotating = false) => {
+    window.clearTimeout(swipeTimer.current);
+    const box = boxRef.current;
+    if (!box || !videoIds.length) return;
+    // 旋转时布局可能已变化，使用最后一次滚动事件记录的位置。
+    const target = rotating ? visibleIndex.current : Math.round(box.scrollTop / (box.clientHeight || 1));
+    resolveSwipe(Math.max(0, Math.min(videoIds.length - 1, target)));
+  }, [resolveSwipe, videoIds.length]);
+  useEffect(() => () => window.clearTimeout(swipeTimer.current), []);
+
   const enterFs = useCallback((landscape: boolean) => {
+    if (!isDesktop && !fs) lockVisibleVideo();
     setClean(false);
     setFs(true);
     wake();
@@ -750,7 +790,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
         } catch { /* ignore */ }
       }
     }
-  }, [isDesktop, keepAlive, setClean, setFs]);
+  }, [isDesktop, fs, lockVisibleVideo, keepAlive, setClean, setFs]);
 
   const exitFs = useCallback(() => {
     setClean(false);
@@ -777,13 +817,12 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     if (isDesktop) return undefined;
     const onViewportChange = () => {
       const isLand = window.innerWidth > window.innerHeight;
-      setVpLandscape((prev) => {
-        if (prev !== isLand && active) {
-          setFs(isLand);
-          keepAlive();
-        }
-        return isLand;
-      });
+      if (vpLandscape !== isLand && active) {
+        if (isLand && !fs) lockVisibleVideo(true);
+        setFs(isLand);
+        keepAlive();
+      }
+      setVpLandscape(isLand);
     };
     window.addEventListener("resize", onViewportChange);
     window.addEventListener("orientationchange", onViewportChange);
@@ -791,7 +830,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("orientationchange", onViewportChange);
     };
-  }, [isDesktop, active, setFs, keepAlive]);
+  }, [isDesktop, active, vpLandscape, fs, lockVisibleVideo, setFs, keepAlive]);
 
   /* 全屏切换或视口旋转后校准滚动容器 scrollTop：
      - 进入全屏时非当前项已隐藏，当前项位于顶部 scrollTop = 0；
@@ -977,6 +1016,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
         style={{ right: isDesktop && panel ? 372 : 0, transition: "right .3s cubic-bezier(.2,0,0,1)" }}>
         {videoIds.map((vid, i) => {
           const isActive = i === index;
+          const itemCover = kind === "post" ? posts[vid]?.cover || ""
+            : details[vid]?.cover || cards[vid]?.cover || "";
           const sectionClass = `${fs && !isActive ? "hidden" : "relative w-full h-full"} snap-start snap-always overflow-hidden`;
           // Preserve scroll/snap geometry without mounting distant posters and controls.
           if (isDesktop && Math.abs(i - index) > 1 && Math.abs(i - renderIndex) > 1) {
@@ -988,7 +1029,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                 <div className="absolute inset-0" style={{ touchAction: swipeEp ? "none" : "pan-y" }}
                   onPointerDown={onDown} onPointerMove={onMove} onPointerUp={(e) => onUp(false, e)} onPointerCancel={(e) => onUp(true, e)} onLostPointerCapture={(e) => onUp(true, e)}>
                 <div style={{ position: "absolute", inset: 0, transform: isDesktop ? undefined : `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.s})`, transformOrigin: "center center", transition: isDesktop || zoom.g ? "none" : "transform .18s ease-out" }}>
-                <VideoSurface ref={videoRef} src={playUrl} poster={posterUrl} autoPlay active={active} muted={muted}
+                <VideoSurface ref={videoRef} src={playUrl} mediaKey={playKey} onQuality={setQuality} poster={posterUrl} autoPlay active={active} muted={muted}
                   diagnosticContext={{ active, view: mode, kind, video_id: curId, episode: curEp }}
                   volume={volume} rate={effRate}
                   fit={isDesktop ? "contain" : landscapeVideo ? (fs || vpLandscape ? "contain" : portraitFit) : (vpLandscape ? "contain" : "cover")}
@@ -1003,15 +1044,16 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                   onError={(m) => {
                     setErr(m);
                     if (preferHevc && hevcUrl) {
+                      videoRef.current?.prepareSourceSwitch();
                       setPreferHevc(false);
-                      toast("高清播不了，已切回标准", "info");
+                      toast("HEVC 播放失败，已切回主源", "info");
                     }
                   }} />
                 </div>
                 </div>
               ) : (
                 <div className="absolute inset-0">
-                  <Img src={detail?.cover || cards[vid]?.cover || posts[vid]?.cover || ""} eager={Math.abs(i - index) <= 1} />
+                  <Img key={`${vid}:${itemCover}`} src={itemCover} eager={Math.abs(i - index) <= 1} />
                   <div className="absolute inset-0" style={{ background: "rgba(0,0,0,.25)" }} />
                 </div>
               )}
@@ -1115,13 +1157,13 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                       <span className="text-[12px] hg-ov-shadow" style={{ color: swipeEp ? "#f3c969" : undefined }}>切集</span>
                     </Button>
                   )}
-                  {hevcUrl && (
-                    <Button type="button" onClick={() => { setPreferHevc(!preferHevc); toast(preferHevc ? "已切回标准画质" : "已切换高清 HEVC", "ok"); }}
-                      className="flex flex-col items-center gap-1 pressable" aria-pressed={preferHevc} aria-label="画质切换">
-                      <span className={`flex items-center justify-center h-[22px] min-w-[30px] px-1 rounded-md text-[12px] font-bold hg-ov-shadow ${preferHevc ? "bg-primary text-on-primary" : "hg-chip hg-ink-2"}`}>{preferHevc ? "HD" : "标清"}</span>
-                      <span className="text-[12px] hg-ov-shadow" style={{ color: preferHevc ? "#fff" : undefined }}>{preferHevc ? "高清" : "标清"}</span>
-                    </Button>
-                  )}
+                  <Button type="button" onClick={() => setMobileQualityOpen(v => !v)} className="flex flex-col items-center gap-1 pressable" aria-label="清晰度" aria-expanded={mobileQualityOpen}>
+                    <span className="hg-chip px-2 rounded-md text-[12px]">{quality.currentLabel}</span><span className="text-[12px]">清晰度</span>
+                  </Button>
+                  {mobileQualityOpen && <div role="menu" aria-label="清晰度" className="absolute right-12 bottom-0 bg-s3 rounded-lg p-2 min-w-40">
+                    {qualityOptions.map(option => <Button key={option.key} role="menuitemradio" aria-checked={option.checked} className="block w-full p-2 text-on" onClick={() => { option.select(); setMobileQualityOpen(false); }}>{option.label}</Button>)}
+                    {!qualityOptions.length && <span>原始画质</span>}
+                  </div>}
                   <Button onClick={onFav} className="flex flex-col items-center gap-1 pressable" aria-pressed={isFav(curId)} aria-label="收藏">
                     {isFav(curId) ? <IStarF size={27} className="hg-gold" /> : <IStar size={27} className="hg-ink hg-ov-shadow" />}
                     <span className="text-[12px] hg-ink-2 hg-ov-shadow">收藏</span>
@@ -1198,13 +1240,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                       第 {curEp}/{episodes.length} 集
                     </span>
                   )}
-                   {hevcUrl && (
-                     <Button type="button" aria-pressed={preferHevc}
-                       onClick={() => { setPreferHevc(!preferHevc); toast(preferHevc ? "已切回标准画质" : "已切换高清 HEVC", "ok"); }}
-                       className={`shrink-0 h-[18px] px-1.5 rounded-md text-[12px] font-bold flex items-center pressable transition-colors ${preferHevc ? "bg-primary text-on-primary" : "text-white border border-white/30"}`}>
-                       {preferHevc ? "HD" : "标清"}
-                     </Button>
-                   )}
+
                    {!!meta.score && (
                   <span className="shrink-0 text-[12px] font-bold hg-gold hg-ov-shadow">{meta.score.toFixed(1)} 分</span>
                   )}
@@ -1289,7 +1325,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                   <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[14px] hg-ink-2" style={{ background: "rgba(0,0,0,.7)" }}>
                     <span>视频暂时无法加载</span>
                     <span className="text-[12px] hg-ink-4 max-w-[240px] text-center break-all">{err}</span>
-                    <Button className="hg-link text-[14px]" onClick={() => { setErr(""); setWaiting(true); videoRef.current?.play(); }}>重试</Button>
+                    <Button className="hg-link text-[14px]" onClick={() => { setErr(""); setWaiting(true); videoRef.current?.retry(); }}>重试</Button>
                   </div>
                 </div>
               )}
@@ -1297,6 +1333,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
           );
         })}
       </div>
+
+      {downloadContext && active && <DownloadPanel context={downloadContext} onClose={() => setDownloadContext(null)} />}
 
       {/* 桌面控制条 */}
       {isDesktop && (
@@ -1318,6 +1356,9 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
           onMute={() => setMuted((m) => !m)}
           onVolume={(v) => setVolume(v)}
           pipEnabled={active && pip.enabled} pipActive={pip.active} pipPending={pip.pending} pipReason={pip.reason}
+          qualityLabel={quality.selected < 0 && quality.levels.length > 1 ? `自动 · ${quality.currentLabel}` : quality.currentLabel}
+          qualityOptions={qualityOptions}
+          onDownload={isMacos && kind === "video" && !!curId ? openDownload : undefined}
           onPip={togglePip}
           onLock={lockControls}
           onTheater={() => setTheater((v) => !v)}

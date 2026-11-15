@@ -14,14 +14,14 @@ import { createServer as createViteServer } from "vite";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { values: args } = parseArgs({ options: {
   "media-dir": { type: "string" }, output: { type: "string" }, "browser-executable": { type: "string" },
-  scenarios: { type: "string", default: "seek,legacy,stall,lifecycle,mms,gesture,proxy,pip" }, help: { type: "boolean" },
+  scenarios: { type: "string", default: "seek,legacy,stall,lifecycle,mms,gesture,proxy,pip,quality,fullscreen,diagnostic-queue,retry,covers" }, help: { type: "boolean" },
 } });
 if (args.help) {
-  console.log("pnpm test:playback [--media-dir DIR] [--output NEW_DIR] [--browser-executable PATH] [--scenarios seek,legacy,stall,lifecycle,mms,gesture,proxy,pip]");
+  console.log("pnpm test:playback [--media-dir DIR] [--output NEW_DIR] [--browser-executable PATH] [--scenarios seek,legacy,stall,lifecycle,mms,gesture,proxy,pip,quality,fullscreen,diagnostic-queue,retry,covers]");
   process.exit(0);
 }
 const scenarios = args.scenarios.split(",");
-assert(scenarios.length && scenarios.every(s => ["seek", "legacy", "stall", "lifecycle", "mms", "gesture", "proxy", "pip"].includes(s)), "Unknown scenario");
+assert(scenarios.length && scenarios.every(s => ["seek", "legacy", "stall", "lifecycle", "mms", "gesture", "proxy", "pip", "quality", "fullscreen", "diagnostic-queue", "retry", "covers"].includes(s)), "Unknown scenario");
 const output = resolve(args.output || join(root, "test-results", "playback", new Date().toISOString().replace(/[:.]/g, "-")));
 await mkdir(dirname(output), { recursive: true });
 await mkdir(output); // Refuse to overwrite artifacts from an earlier run.
@@ -29,6 +29,9 @@ const jsonl = (file, entry) => appendFileSync(file, JSON.stringify({ ts: new Dat
 const report = { started: new Date().toISOString(), platform: process.platform, browser: "chromium", transport: "browser fixture; not Tauri/WKWebView", output, cases: [] };
 let temporaryMedia, vite, media, browser;
 let nextRequest = 0;
+let segmentGate = null;
+let rejectSegments = false;
+let rejectedSegments = 0;
 const requests = new Set();
 // hls.js 的 worker/XHR 会直接请求 Linux 本机媒体代理；测试里统一映射到临时 fixture server。
 const fixtureMediaOrigins = new Set(["http://127.0.0.1:17650", "http://hg.localhost"]);
@@ -47,13 +50,27 @@ async function serveMedia(dir) {
     res.on("close", () => jsonl(join(output, "media-server.jsonl"), { request, route: url.pathname, fragment, status, bytes, elapsed_ms: Math.round(performance.now() - started), aborted: !res.writableFinished }));
     try {
       let body, kind;
-      if (url.pathname === "/hls") {
-        body = Buffer.from(manifest.split("\n").map(line => !line || line.startsWith("#") ? line :
-          `http://hg.localhost/seg?u=${encodeURIComponent(`https://media.fixture.invalid/${line.trim()}`)}`).join("\n"));
-        kind = "application/vnd.apple.mpegurl";
+      if (url.pathname === "/seg" && segmentGate) await segmentGate;
+      if (url.pathname === "/seg" && rejectSegments) {
+        rejectedSegments++; status = 503;
+        res.writeHead(status, { "Access-Control-Allow-Origin": "*" }); res.end("fixture: segment unavailable"); return;
+      }
+      const target = url.searchParams.has("u") ? basename(new URL(url.searchParams.get("u")).pathname) : "list.m3u8";
+      const playlistBody = text => Buffer.from(text.split("\n").map(line => !line || line.startsWith("#") ? line :
+        `http://hg.localhost/seg?u=${encodeURIComponent(`https://media.fixture.invalid/${line.trim()}`)}`).join("\n"));
+      if (url.pathname === "/img") {
+        assert(/^99[123]\.svg$/.test(target));
+        const color = { "991.svg": "#d33", "992.svg": "#3a5", "993.svg": "#36c" }[target];
+        body = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="500"><rect width="300" height="500" fill="${color}"/></svg>`); kind = "image/svg+xml";
+      } else if (url.pathname === "/hls" || url.pathname === "/seg" && target.endsWith(".m3u8")) {
+        assert(["list.m3u8", "high.m3u8", "master.m3u8"].includes(target));
+        const text = target === "master.m3u8"
+          ? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=550000,RESOLUTION=320x180,CODECS="avc1.42c00c,mp4a.40.2"\nlist.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.42c01e,mp4a.40.2"\nhigh.m3u8\n'
+          : await readFile(join(dir, target), "utf8");
+        body = playlistBody(text); kind = "application/vnd.apple.mpegurl";
       } else if (url.pathname === "/seg") {
-        fragment = basename(new URL(url.searchParams.get("u")).pathname);
-        assert(/^seg\d+\.ts$/.test(fragment), "Unexpected fixture segment");
+        fragment = target;
+        assert(/^(hi)?seg\d+\.ts$/.test(fragment), "Unexpected fixture segment");
         await new Promise(done => setTimeout(done, 120));
         body = await readFile(join(dir, fragment)); kind = "video/mp2t";
       } else { status = 404; body = Buffer.from("not found"); kind = "text/plain"; }
@@ -145,6 +162,85 @@ async function speedMenuKeyboardChecks(page, paused) {
   await page.keyboard.press("Enter");
   await assertSelection(1);
 }
+async function coverChecks(page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loadPlayer(page, false, "&covers=1");
+  const sections = page.locator('.player-root .no-bar > section');
+  const image = index => sections.nth(index).locator('[data-ui="image-frame"] img');
+  const sourceId = async index => {
+    const src = await image(index).getAttribute('src');
+    return src ? new URL(new URL(src).searchParams.get('u')).pathname : '';
+  };
+  assert.equal(await sourceId(1), '', '下一项详情未到时应占位，不能使用当前991封面');
+  const scroll = async index => {
+    await page.locator('.player-root .no-bar').evaluate((box, index) => {
+      box.style.scrollSnapType = 'none'; box.scrollTop = index * box.clientHeight; box.dispatchEvent(new Event('scroll', { bubbles:true }));
+    }, index);
+    await page.waitForTimeout(220);
+  };
+  await scroll(1);
+  await page.waitForFunction(() => document.querySelectorAll('.player-root section')[1].querySelector('[data-ui="image-frame"]'));
+  assert.equal(await sourceId(1), '', '切到992但详情仍未到时保持占位');
+  await scroll(2);
+  await page.evaluate(() => window.playerSeekFixture.releaseDetail(992));
+  await page.waitForTimeout(100);
+  assert.equal(await sourceId(2), '', '992迟到响应不能变成993的封面');
+  await page.evaluate(() => window.playerSeekFixture.releaseDetail(993));
+  await page.waitForFunction(() => {
+    const img = document.querySelectorAll('.player-root section')[2].querySelector('[data-ui="image-frame"] img');
+    return img?.naturalWidth > 0 && img.src.includes('993.svg');
+  });
+  assert.equal(await sourceId(2), '/993.svg');
+  await scroll(1);
+  await page.waitForFunction(() => document.querySelectorAll('.player-root section')[1].querySelector('img')?.src.includes('992.svg'));
+  assert.equal(await sourceId(1), '/992.svg');
+  await scroll(0);
+  await page.waitForFunction(() => document.querySelector('video')?.poster.includes('991.svg'));
+  assert.equal(await sourceId(1), '/992.svg', '回到991后，邻接项仍使用自己的缓存封面');
+  return { distinct_covers: 3, slow_details_placeholder: true, stale_details_isolated: true, cached_return_correct: true };
+}
+
+async function fullscreenChecks(page) {
+  const checks = [];
+  for (const mode of ["button", "rotation"]) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await loadPlayer(page, false, "&fullscreen=1");
+    for (const target of [1, 2]) {
+      await page.evaluate(({ target, mode }) => {
+        const box = document.querySelector('.player-root .no-bar');
+        box.style.scrollSnapType = 'none';
+        box.scrollTop = target * box.clientHeight;
+        box.dispatchEvent(new Event('scroll', { bubbles: true }));
+        if (mode === 'button') {
+          box.querySelectorAll('section')[target].querySelector('button[aria-label="全屏"]').click();
+        } else {
+          Object.defineProperty(window, 'innerWidth', { configurable: true, value: 844 });
+          Object.defineProperty(window, 'innerHeight', { configurable: true, value: 390 });
+          window.dispatchEvent(new Event('orientationchange'));
+        }
+      }, { target, mode });
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const initial = await page.locator('.player-root .no-bar > section').evaluateAll(sections => sections.findIndex(s => !s.classList.contains('hidden')));
+      assert.equal(initial, target, `${mode}: 进入全屏时立即锁定可见视频`);
+      await page.getByRole('button', { name: '退出全屏', exact: true }).waitFor();
+      await page.waitForTimeout(400);
+      const active = await page.locator('.player-root .no-bar > section').evaluateAll(sections => sections.findIndex(s => !s.classList.contains('hidden')));
+      assert.equal(active, target, `${mode}: 全屏必须保持当前可见视频，旧滚动回调不能切剧`);
+      if (mode === 'button') await page.getByRole('button', { name: '退出全屏', exact: true }).click();
+      else await page.evaluate(() => {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+        window.dispatchEvent(new Event('orientationchange'));
+      });
+      await page.getByRole('button', { name: '退出全屏', exact: true }).waitFor({ state: 'detached' });
+      await page.waitForTimeout(450);
+      assert.equal(await page.locator('.player-root .no-bar').evaluate(box => Math.round(box.scrollTop / box.clientHeight)), target, '退出全屏后保持列表位置');
+    }
+    checks.push(`${mode}：150ms 内进入第二/第三条，全屏及退出后索引不变`);
+  }
+  return { checks, native_orientation_verified: false };
+}
+
 async function gestureChecks(page) {
   await loadPlayer(page);
   const video = page.locator('video');
@@ -258,20 +354,91 @@ async function seekChecks(page, legacy) {
   return { click_ms: logs.find(e => e.event === "seek.resumed" && e.data.seek === first.data.seek)?.data.elapsed_ms, drag_requests: drags.length,
     ...(!legacy ? { speed_menu_keyboard: { playing_preserved: true, paused_preserved: true, activation: ["Space", "Enter"], navigation: ["ArrowUp", "ArrowDown", "Home", "End"], exit: ["Escape", "Tab"], focus_restored: true } } : {}) };
 }
-async function stallCheck(page) {
+async function diagnosticQueueChecks(page) {
   await loadPlayer(page);
-  await page.waitForFunction(() => { const v = document.querySelector("video"); return v.buffered.length && v.buffered.end(0) >= 30; });
-  await page.evaluate(async () => { await window.playerSeekFixture.setLogging(true); window.playerSeekFixture.pauseBuffering(); });
-  await page.route("**/seg?*", route => route.abort("failed"));
-  await clickProgress(page, .8);
-  const logs = await waitLog(page, "seek.timeout");
-  const timeout = logs.find(e => e.event === "seek.timeout");
-  assert(timeout.data.ready < 3 && timeout.data.seeking, "Timeout must capture the stalled media state");
-  await page.unroute("**/seg?*");
-  await page.evaluate(() => window.playerSeekFixture.resumeBuffering());
-  await waitLog(page, "seek.resumed");
-  return { fault_injected: true, timeout_ms: timeout.data.elapsed_ms };
+  await page.evaluate(async () => { await window.playerSeekFixture.setLogging(true); await window.playerSeekFixture.flushLogs(); });
+  const before = (await getLogs(page)).length;
+  await page.evaluate(async () => { window.playerSeekFixture.diagnosticBurst(); await window.playerSeekFixture.flushLogs(); });
+  const entries = (await getLogs(page)).slice(before);
+  assert(entries.length <= 512, "诊断批次必须保持有界");
+  for (const event of ["seek.request", "seek.timeout", "seek.resumed"]) {
+    assert(entries.some(e => e.event === event && e.data.queue_test && e.data.seek === 999), `${event} 不得被普通高频事件淘汰`);
+  }
+  assert(entries.some(e => e.event === "queue.dropped" && e.data.count > 0), "溢出必须记录丢弃数量");
+  return { burst: 2000, bounded_entries: entries.length, critical_events_preserved: true };
 }
+
+async function stallCheck(page) {
+  let release;
+  const gate = new Promise(done => { release = done; });
+  let stage = "准备播放";
+  try {
+    await loadPlayer(page);
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.buffered.length && v.buffered.end(0) >= 30; });
+    await page.evaluate(async () => { await window.playerSeekFixture.setLogging(true); window.playerSeekFixture.pauseBuffering(); });
+    segmentGate = gate;
+    stage = "注入延迟并等待seek超时";
+    await clickProgress(page, .8);
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.seeking && v.readyState < 3; });
+    // 故障窗口由测试控制；日志缺失仍会判失败，但不能阻止故障清理。
+    await page.waitForTimeout(9500);
+    const timeout = (await getLogs(page)).find(e => e.event === "seek.timeout");
+    stage = "解除延迟并验证恢复";
+    segmentGate = null; release();
+    await page.evaluate(() => window.playerSeekFixture.resumeBuffering());
+    const logs = await waitLog(page, "seek.resumed");
+    assert(timeout, "故障窗口必须保留seek.timeout诊断");
+    assert(timeout.data.ready < 3 && timeout.data.seeking, "超时记录必须反映停滞状态");
+    assert(logs.some(e => e.event === "seek.resumed" && e.data.seek === timeout.data.seek), "恢复必须关联同一次seek");
+    return { fault_injected: true, mode: "delayed-response", timeout_ms: timeout.data.elapsed_ms };
+  } catch (error) { throw new Error(`断流阶段「${stage}」：${error.message}`); }
+  finally { segmentGate = null; release(); }
+}
+async function retryChecks(page) {
+  let stage = "准备媒体";
+  try {
+    await loadPlayer(page);
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.buffered.length && v.buffered.end(0) >= 30; });
+    await page.evaluate(async () => { await window.playerSeekFixture.setLogging(true); window.playerSeekFixture.configureRetry(); });
+    rejectedSegments = 0; rejectSegments = true;
+    const before = await page.evaluate(() => window.playerSeekFixture.startLoads.length);
+    stage = "持续503必须耗尽恢复预算";
+    await clickProgress(page, .8);
+    await waitLog(page, "recovery.exhausted");
+    const logs = await getLogs(page);
+    const scheduled = logs.filter(e => e.event === "recovery.scheduled");
+    assert.equal(scheduled.length, 4, "自动恢复最多四次");
+    const after = await page.evaluate(() => window.playerSeekFixture.startLoads.length);
+    assert(after - before <= 5, "一次seek加最多四次自动重启，不能形成即时循环");
+    assert(rejectedSegments <= 12, "每轮最多一次库内重试，故障请求数量必须有界");
+    await page.waitForTimeout(2300);
+    assert.equal(await page.evaluate(() => window.playerSeekFixture.startLoads.length), after, "预算耗尽后停止自动重启");
+    stage = "解除故障并显式重试";
+    rejectSegments = false;
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.currentTime >= 72 && v.readyState >= 3 && !v.paused; });
+    assert.equal(await page.locator("video").count(), 1);
+    const failedRequests = rejectedSegments;
+    stage = "后台页面不执行待恢复定时器";
+    await loadPlayer(page);
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.buffered.length && v.buffered.end(0) >= 30; });
+    await page.evaluate(async () => { await window.playerSeekFixture.setLogging(true); window.playerSeekFixture.configureRetry(); });
+    rejectSegments = true;
+    await clickProgress(page, .8);
+    await waitLog(page, "recovery.scheduled");
+    await page.evaluate(() => window.playerSeekFixture.setActive(false));
+    await page.waitForFunction(() => !window.playerSeekFixture.engineState().loading && document.querySelector("video").paused);
+    const hidden = await page.evaluate(() => window.playerSeekFixture.startLoads.length);
+    await page.waitForTimeout(2300);
+    assert.equal(await page.evaluate(() => window.playerSeekFixture.startLoads.length), hidden, "后台不得被恢复定时器启动");
+    rejectSegments = false;
+    await page.evaluate(() => window.playerSeekFixture.setActive(true));
+    await page.waitForFunction(() => { const v = document.querySelector("video"); return v.readyState >= 3 && !v.paused; });
+    return { auto_retries: scheduled.length, failed_requests: failedRequests, stopped_after_budget: true, manual_retry_restores_position: true, inactive_timer_suppressed: true };
+  } catch (error) { throw new Error(`错误恢复阶段「${stage}」：${error.message}`); }
+  finally { rejectSegments = false; }
+}
+
 async function managedMediaCheck(page) {
   // Chromium supplies real MSE decoding/buffering; only the MMS constructor and streaming
   // events are simulated. This tests the hls.js workaround, not macOS WebKit itself.
@@ -539,6 +706,37 @@ async function pipChecks(page) {
   return { checks: metrics, native_window_verified: false };
 }
 
+async function qualityChecks(page) {
+  await loadPlayer(page, false, "&quality=1");
+  await page.locator("video").evaluate(v => { v.pause(); v.currentTime = 12; v.volume = 0.4; v.playbackRate = 1.25; });
+  const trigger = page.getByRole("button", { name: "清晰度", exact: true });
+  const choose = async name => {
+    await page.mouse.move(400, 350); await page.mouse.move(401, 351); await trigger.click();
+    await page.getByRole("menuitemradio", { name, exact: true }).click();
+  };
+  await trigger.waitFor({ timeout: 3000 });
+  await choose("360p");
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().manualLevel === 1);
+  assert.equal(await page.locator("video").evaluate(v => v.paused), true);
+  assert(Math.abs(await page.locator("video").evaluate(v => v.currentTime) - 12) < 0.3);
+  await choose("自动");
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().manualLevel === -1);
+  await choose("HEVC 编码");
+  await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2 && document.querySelector("video").currentTime > 11);
+  assert.deepEqual(await page.locator("video").evaluate(v => ({ paused: v.paused, volume: v.volume, rate: v.playbackRate })), { paused: true, volume: 0.4, rate: 1.25 });
+  await choose("主源");
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().levels === 2 && document.querySelector("video")?.readyState >= 2 && document.querySelector("video").currentTime > 11.7);
+  assert(Math.abs(await page.locator("video").evaluate(v => v.currentTime) - 12) < 0.3);
+  await page.locator("video").evaluate(v => v.play());
+  await choose("HEVC 编码");
+  await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2 && !document.querySelector("video").paused && document.querySelector("video").currentTime > 11);
+  await loadPlayer(page);
+  await page.mouse.move(400, 350); await trigger.click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "1080p", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("menuitemradio", { name: "HEVC 编码", exact: true }).count(), 0);
+  return { real_hls_levels: [180, 360], auto_and_manual: true, source_switch_preserves_state: true, no_invented_levels: true };
+}
+
 try {
   let mediaDir = args["media-dir"] && resolve(args["media-dir"]);
   if (!mediaDir) {
@@ -554,7 +752,8 @@ try {
   report.browser_version = browser.version();
   for (const name of scenarios) {
     const dir = join(output, name); await mkdir(dir);
-    const context = await browser.newContext({ ...(name === "gesture" ? {userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 17_1_1 like Mac OS X) AppleWebKit/605.1.15 Version/17.1 Mobile/15E148 Safari/604.1",hasTouch:true} : {}), viewport: { width: 1000, height: 900 } });
+    const context = await browser.newContext({ ...(name === "covers" ? {userAgent:"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36",hasTouch:true} : ["gesture", "fullscreen"].includes(name) ? {userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 17_1_1 like Mac OS X) AppleWebKit/605.1.15 Version/17.1 Mobile/15E148 Safari/604.1",hasTouch:true} : {}), viewport: { width: 1000, height: 900 } });
+    if (["fullscreen", "covers"].includes(name)) await context.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: async () => undefined }; });
     await context.exposeBinding("collectPlaybackLogs", (_source, entries) => {
       for (const e of entries) jsonl(join(dir, "playback.jsonl"), { ts: e.data.at, event: `web.${e.event}`, data: e.data, transport: "browser-fixture" });
     });
@@ -577,7 +776,7 @@ try {
     const result = { name, status: "running", started: new Date().toISOString() }; report.cases.push(result);
     let deadline;
     try {
-      const action = name === "pip" ? pipChecks(page) : name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : name === "stall" ? stallCheck(page) : name === "mms" ? managedMediaCheck(page) : lifecycleCheck(page);
+      const action = name === "covers" ? coverChecks(page) : name === "retry" ? retryChecks(page) : name === "diagnostic-queue" ? diagnosticQueueChecks(page) : name === "fullscreen" ? fullscreenChecks(page) : name === "quality" ? qualityChecks(page) : name === "pip" ? pipChecks(page) : name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : name === "stall" ? stallCheck(page) : name === "mms" ? managedMediaCheck(page) : lifecycleCheck(page);
       result.metrics = await Promise.race([action, new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error("Scenario exceeded 45 seconds")), 45000); })]);
       assert.deepEqual(pageErrors, [], "Browser script errors");
       assert.deepEqual(externalRequests, [], "Unexpected external network requests");

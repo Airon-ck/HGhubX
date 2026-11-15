@@ -4,7 +4,7 @@ import Feed from "../src/components/Feed";
 import { AppProvider } from "../src/store";
 import { api } from "../src/api";
 import "../src/index.css";
-import { flushPlaybackLog, initPlaybackLog, playbackLogApi, setPlaybackLog } from "../src/playbackDiagnostics";
+import { flushPlaybackLog, initPlaybackLog, playbackLogApi, setPlaybackLog, tracePlayback } from "../src/playbackDiagnostics";
 import Settings from "../src/pages/Settings";
 import Player from "../src/components/Player";
 import Hls from "hls.js";
@@ -28,9 +28,24 @@ const fixture = {
   setLogging: setPlaybackLog,
   flushLogs: flushPlaybackLog,
   rejectLoggingSave: false,
+  heldDetails: new Set([992, 993]),
+  detailWaiters: new Map<number, (() => void)[]>(),
+  releaseDetail: (id: number) => {
+    fixture.heldDetails.delete(id);
+    fixture.detailWaiters.get(id)?.forEach(done => done());
+    fixture.detailWaiters.delete(id);
+  },
+  diagnosticBurst: () => {
+    for (const event of ["seek.request", "seek.timeout", "seek.resumed"]) tracePlayback(event, { seek: 999, queue_test: true });
+    for (let i = 0; i < 2000; i++) tracePlayback("hls.error", { fatal: false, queue_test: true });
+  },
+  startLoads: [] as { at: number; position: number }[],
+  configureRetry: () => {
+    if (testHls) testHls.config.fragLoadPolicy.default.errorRetry = { maxNumRetry: 1, retryDelayMs: 40, maxRetryDelayMs: 40 };
+  },
   pauseBuffering: () => testHls?.pauseBuffering(),
   resumeBuffering: () => testHls?.resumeBuffering(),
-  engineState: () => ({ loading: testHls?.loadingEnabled, buffering: testHls?.bufferingEnabled, levels: testHls?.levels.length }),
+  engineState: () => ({ loading: testHls?.loadingEnabled, buffering: testHls?.bufferingEnabled, levels: testHls?.levels.length, manualLevel: testHls?.manualLevel }),
 };
 let testHls: Hls | undefined;
 const diagnosticTest = new URLSearchParams(location.search).has("diagnostics");
@@ -40,6 +55,11 @@ if (diagnosticTest) {
   // Test-only handle: exercise the real engine's public API without rewriting production modules.
   const attach = Hls.prototype.attachMedia;
   Hls.prototype.attachMedia = function (...args) { testHls = this; return attach.apply(this, args); };
+  const startLoad = Hls.prototype.startLoad;
+  Hls.prototype.startLoad = function (position = -1, skipSeek) {
+    fixture.startLoads.push({ at: performance.now(), position });
+    return startLoad.call(this, position, skipSeek);
+  };
   let enabled = false;
   playbackLogApi.status = async () => ({ enabled, path: "playback.log", error: null });
   playbackLogApi.set = async (on) => {
@@ -62,26 +82,34 @@ document.addEventListener("seeking", (e) => {
 }, true);
 window.addEventListener("error", (e) => fixture.errors.push(e.message));
 api.boot = async () => ({ user: null, logged_in: false, base: "https://fixture.invalid", strict_security: true });
-api.play = async () => {
+api.play = async (id) => {
   if (fixture.rejectPlaybackApi) throw new Error("fixture playback API unavailable");
-  return { id: 991, ep_num: 1, title: "Seek fixture", duration: 90, video_url: "https://media.fixture.invalid/list.m3u8" };
+  if (new URLSearchParams(location.search).has("covers") && id !== 991) await new Promise<void>(() => {});
+  const quality = new URLSearchParams(location.search).has("quality");
+  return { id, ep_num: 1, title: "Seek fixture", duration: 90, video_url: `https://media.fixture.invalid/${quality ? "master" : "list"}.m3u8`, ...(quality ? { video_url_hevc: "https://media.fixture.invalid/high.m3u8" } : {}) };
 };
-api.video = async () => ({
-  id: 991, title: "Seek fixture", description: "", cover: "", tags: [], score: 0,
+api.video = async (id) => {
+  const covers = new URLSearchParams(location.search).has("covers");
+  if (covers && fixture.heldDetails.has(id)) await new Promise<void>(done => {
+    fixture.detailWaiters.set(id, [...(fixture.detailWaiters.get(id) || []), done]);
+  });
+  return {
+  id, title: "Seek fixture", description: "", cover: covers ? `https://media.fixture.invalid/${id}.svg` : "", tags: [], score: 0,
   episode_count: 1, total_episodes: 1,
   episodes: [{ ep_num: 1, title: "one", duration: 90, status: 1 }],
   counts: { like: 0, collect: 0, comment: 0, hot: 0 },
   author: { id: 1, name: "Fixture" }, is_finished: true, is_original: 0,
-});
+}; };
 function Fixture() {
+  const fullscreenTest = new URLSearchParams(location.search).has("fullscreen") || new URLSearchParams(location.search).has("covers");
   const [active, setActive] = useState(!initiallyInactive);
   const [settings, setSettings] = useState(false);
   fixture.setActive = setActive;
   return <AppProvider>
-    <div style={{ position: "relative", width: 900, height: 540 }}>
+    <div style={{ position: "relative", width: fullscreenTest ? "100%" : 900, height: fullscreenTest ? 700 : 540 }}>
       {legacyTest
         ? <Player src="https://media.fixture.invalid/list.m3u8" autoPlay active={active} className="w-full h-full" diagnosticContext={{ video_id: 991, active }} />
-        : <Feed videoIds={[991]} mode="home" active={active} bottomInset={0} />}
+        : <Feed videoIds={fullscreenTest ? [991, 992, 993] : [991]} mode="home" active={active} bottomInset={0} />}
     </div>
     <button onClick={() => setActive((v) => !v)}>切换播放页激活状态</button>
     {diagnosticTest && <button onClick={() => setSettings(v => !v)}>诊断设置</button>}
@@ -108,7 +136,7 @@ async function checkIdleSeekTarget() {
   }
   throw new Error("等待播放或控制条隐藏超时");
 }
-if (!legacyTest && !initiallyInactive) void checkIdleSeekTarget().catch((error) => {
+if (!legacyTest && !initiallyInactive && !new URLSearchParams(location.search).has("fullscreen") && !new URLSearchParams(location.search).has("covers")) void checkIdleSeekTarget().catch((error) => {
   fixture.errors.push(String(error));
   document.querySelector("#results")!.textContent = JSON.stringify({ passed: 0, failed: 1, error: String(error) });
 });

@@ -1,6 +1,7 @@
+import DownloadPanel from "../components/DownloadPanel";
 import { Button, SegmentedControl, Surface } from "../components/ios/controls";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, APP_VERSION, fmt, fmtTime, isMobile, platform } from "../api";
+import { api, isMacos, APP_VERSION, fmt, fmtTime, isMobile, platform } from "../api";
 import type { Detail } from "../types";
 import { useStore } from "../store";
 import { Avatar, Empty, Modal } from "../components/ui";
@@ -16,6 +17,7 @@ type Job = { id: number; request: number; line: number };
    收藏与观看记录都存在本地，所以未登录也照常展示；未登录时资料卡本身就是登录入口。 */
 export default function Profile({ wide, active = true }: { wide: boolean; active?: boolean }) {
   const { user, setLoginOpen, logout, history, favs, likes, clearHistory, push, persistenceError, retryPersist } = useStore();
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [tab, setTab] = useState<"fav" | "like" | "history">("fav");
   const [entries, setEntries] = useState<Record<number, Entry>>({});
@@ -132,8 +134,10 @@ export default function Profile({ wide, active = true }: { wide: boolean; active
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
+      {downloadOpen && active && <DownloadPanel onClose={() => setDownloadOpen(false)} />}
       <div className="ios-page-heading shrink-0 px-4 flex items-center">
         <div className="ios-page-title text-on">我的</div>
+        {isMacos && <Button aria-label="下载管理" onClick={() => setDownloadOpen(true)} className="ml-auto h-9 px-3 rounded-(--r-ctl) bg-s3 text-[13px] text-on">下载管理</Button>}
         {isMobile && (
           <Button onClick={() => push({ kind: "settings" })} aria-label="设置"
             className="ios-icon-button ml-auto">

@@ -45,6 +45,10 @@
     "android": {
       "minSdkVersion": 24,
       "versionCode": 2000000
+    },
+    "resources": {
+      "binaries/ffmpeg-universal-apple-darwin": "ffmpeg",
+      "binaries/FFMPEG-NOTICE.txt": "FFMPEG-NOTICE.txt"
     }
   }
 }

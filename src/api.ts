@@ -363,3 +363,19 @@ export function directMedia(url: string): string {
 export function mediaUrl(url: string): string {
   return /\.m3u8(\?|$)/i.test(url) ? playlist(url) : directMedia(url);
 }
+
+
+export type DownloadTask = {
+  id: string; video_id: number; ep: number; title: string; source: "main" | "hevc"; height: number | null;
+  destination: string; status: string; bytes: number; total: number | null; parts: number; total_parts: number; error: string | null;
+};
+// 下载的网络/落盘失败不进入播放接口的自动选线观察器。
+const downloadCall = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
+  try { return await invoke<T>(command, args); }
+  catch (e) { throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : "下载操作失败，请重试"); }
+};
+export const downloadApi = {
+  list: () => downloadCall<DownloadTask[]>("download_list"),
+  add: (args: { videoId: number; ep: number; title: string; source: "main" | "hevc"; height: number | null }) => downloadCall<DownloadTask | null>("download_add", args),
+  action: (id: string, action: "pause" | "resume" | "cancel" | "remove" | "reveal") => downloadCall<void>("download_action", { id, action }),
+};

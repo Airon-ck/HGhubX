@@ -13,7 +13,7 @@ await mkdir(output, { recursive: true });
 const report = { environment: "Actual Settings/LinePicker/ProxySettings/store, Chromium, mocked IPC", passed: [], errors: [], external: [] };
 let vite, browser;
 try {
-  vite = await createServer({ root, server: { host: "127.0.0.1", port: 0 } });
+  vite = await createServer({ root, server: { host: "127.0.0.1", port: 0, strictPort: false } });
   await vite.listen();
   const origin = vite.resolvedUrls.local[0];
   browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_EXECUTABLE || "/usr/bin/google-chrome" });
@@ -85,6 +85,8 @@ try {
   {
     const { page, context } = await open();
     const user = await page.evaluate(() => window.lineSelectionSnapshot.user);
+    assert.equal(await page.getByRole("switch", { name: "优先 HEVC 编码", exact: true }).count(), 1);
+    assert.equal(await page.getByText("优先高清", { exact: true }).count(), 0);
     assert.equal(await row(page, "检查更新").count(), 0, "Local builds must not offer online updates");
     assert.equal(await page.getByText("前往下载", { exact: true }).count(), 0);
     await row(page, "关于 HGhubX").click();
