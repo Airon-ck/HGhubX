@@ -7,7 +7,7 @@ import { useStore } from "../store";
 import { Avatar, Empty, Modal } from "../components/ui";
 import { MediaCard } from "../components/cards";
 import { CollectionLink, CollectionLinks } from "../components/CollectionLink";
-import { IChevR, IClock, IHeart, ILogout, ISettings, IStar, IUser, IUserF } from "../icons";
+import { IChevR, IClock, IDownload, IHeart, ILogout, ISettings, IStar, IUser, IUserF } from "../icons";
 
 const PAGE_SIZE = 12;
 type Entry = { detail?: Detail; failed?: boolean };
@@ -137,7 +137,9 @@ export default function Profile({ wide, active = true }: { wide: boolean; active
       {downloadOpen && active && <DownloadPanel onClose={() => setDownloadOpen(false)} />}
       <div className="ios-page-heading shrink-0 px-4 flex items-center">
         <div className="ios-page-title text-on">我的</div>
-        {isMacos && <Button aria-label="下载管理" onClick={() => setDownloadOpen(true)} className="ml-auto h-9 px-3 rounded-(--r-ctl) bg-s3 text-[13px] text-on">下载管理</Button>}
+        {isMacos && <Button aria-label="下载管理" onClick={() => setDownloadOpen(true)}
+          className="ml-auto h-11 px-4 inline-flex items-center gap-2 rounded-(--r-ctl) border border-(--ios-edge) bg-s1 shadow-(--control-shadow) text-[14px] font-medium text-on pressable">
+          <IDownload size={17} strokeWidth={1.7} />下载管理</Button>}
         {isMobile && (
           <Button onClick={() => push({ kind: "settings" })} aria-label="设置"
             className="ios-icon-button ml-auto">

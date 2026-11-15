@@ -51,6 +51,8 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = "下一个", swipeEp = false, onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onDownload, onLock, onTheater, onFullscreen, onNext, onToggleSwipe,
 }: Props) {
   const [qualityOpen, setQualityOpen] = useState(false);
+  /* 只有一个档位时没有可选项，禁用按钮，不弹出只有一行的菜单。 */
+  const choosableQuality = qualityOptions.length > 1;
   const [speedOpen, setSpeedOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const clockTime = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
@@ -151,8 +153,10 @@ export default function PlayerControls({
           </div>
         </div>
         <div className="player-speed-slot">
-          <Button className="player-control" aria-label="清晰度" aria-haspopup="menu" aria-expanded={qualityOpen} onClick={() => { setQualityOpen(v => !v); setSpeedOpen(false); }} data-tooltip="清晰度">{qualityLabel}</Button>
-          {qualityOpen && <div role="menu" aria-label="清晰度菜单" className="player-speed-menu" onKeyDown={e => {
+          <Button className="player-control player-speed min-w-[4.75rem] px-2 whitespace-nowrap tabular-nums" aria-label="清晰度" aria-haspopup="menu" aria-expanded={qualityOpen}
+            disabled={!choosableQuality} onClick={() => { setQualityOpen(v => !v); setSpeedOpen(false); }}
+            data-tooltip={choosableQuality ? "清晰度" : "此视频只有一种清晰度"} title={choosableQuality ? undefined : "此视频只有一种清晰度"}>{qualityLabel}</Button>
+          {qualityOpen && choosableQuality && <div role="menu" aria-label="清晰度菜单" className="player-speed-menu" onKeyDown={e => {
             if (e.key === "Tab") setQualityOpen(false);
             if (e.key === "Escape") { e.stopPropagation(); setQualityOpen(false); boxRef.current?.querySelector<HTMLElement>('[aria-label="清晰度"]')?.focus(); }
             if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
@@ -161,7 +165,6 @@ export default function PlayerControls({
             }
           }}>
             {qualityOptions.map(option => <Button key={option.key} role="menuitemradio" aria-checked={option.checked} onClick={() => { option.select(); setQualityOpen(false); boxRef.current?.querySelector<HTMLElement>('[aria-label="清晰度"]')?.focus(); }}><span>{option.label}</span>{option.checked && <ICheck size={14} />}</Button>)}
-            {!qualityOptions.length && <span className="p-3">原始画质</span>}
           </div>}
         </div>
         <Button className={`player-control ${pipActive ? "is-on" : ""}`} aria-label="画中画" aria-pressed={pipActive}

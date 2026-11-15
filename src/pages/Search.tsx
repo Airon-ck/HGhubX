@@ -255,7 +255,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                 )}
                 <div className="flex justify-center py-4">
                   {loading ? <Loader className="w-6 h-6 spinner" />
-                    : err ? <div role="status" className="flex flex-col items-center gap-2 text-[13px] text-mut"><p>{err}</p><Button onClick={() => run(submitted, failedPage.current)} className="px-5 h-9 rounded-(--r-ctl) bg-s3">重试</Button></div>
+                    : err ? <div role="status" className="flex flex-col items-center gap-2 text-[13px] text-mut"><p>{err}</p><Button onClick={() => run(submitted, failedPage.current)} className="px-5 h-9 rounded-(--r-ctl) bg-s3 text-primary font-semibold pressable">重试</Button></div>
                     : page < pages ? (
                       <Button onClick={() => run(submitted, page + 1)} className="px-5 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on/85 pressable">加载更多</Button>
                     ) : <span className="text-[12px] text-dim">— 已经到底啦 —</span>}

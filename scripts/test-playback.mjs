@@ -731,10 +731,12 @@ async function qualityChecks(page) {
   await choose("HEVC 编码");
   await page.waitForFunction(() => document.querySelector("video")?.readyState >= 2 && !document.querySelector("video").paused && document.querySelector("video").currentTime > 11);
   await loadPlayer(page);
-  await page.mouse.move(400, 350); await trigger.click();
-  assert.equal(await page.getByRole("menuitemradio", { name: "1080p", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("menuitemradio", { name: "HEVC 编码", exact: true }).count(), 0);
-  return { real_hls_levels: [180, 360], auto_and_manual: true, source_switch_preserves_state: true, no_invented_levels: true };
+  await page.mouse.move(400, 350); await trigger.waitFor();
+  // 单档位且没有 HEVC 源时没有可选项：按钮禁用，也不能出现凭空编造的档位。
+  assert.equal(await trigger.isDisabled(), true, "Single-level video disables the quality menu");
+  await trigger.click({ force: true });
+  assert.equal(await page.getByRole("menuitemradio").count(), 0);
+  return { real_hls_levels: [180, 360], auto_and_manual: true, source_switch_preserves_state: true, no_invented_levels: true, single_level_disabled: true };
 }
 
 try {
