@@ -27,7 +27,8 @@ const noop = () => {};
 function Content() {
   const store = useStore();
   const [identity,setIdentity] = useState("fixture");
-  useEffect(() => { Object.assign(window.listAudit,{changeIdentity:setIdentity,stack:store.stack}); },[store]);
+  const [commentScope,setCommentScope] = useState({videoId:1,ep:1,kind:"video"});
+  useEffect(() => { Object.assign(window.listAudit,{changeIdentity:setIdentity,changeComment:setCommentScope,changeUser:store.setUser,stack:store.stack}); },[store]);
   if (!store.strictSecurityReady) return null;
   const page = mode.startsWith("inplace") || mode.startsWith("original")
   ? <InplaceSearch kind={mode.endsWith("post") ? "post" : "video"} scope={mode.startsWith("original") ? "original" : undefined} onClose={noop} wide />
@@ -36,7 +37,7 @@ function Content() {
   : mode === "following" ? <FollowingPage onBack={noop} wide />
   : mode.startsWith("tag") ? <TagPage tag={identity} name="测试标签" onBack={noop} wide />
   : mode === "posts" ? <PostsPage onBack={noop} wide />
-  : mode === "comments" ? <CommentsPanel videoId={1} ep={1} total={45} onClose={noop} />
+  : mode === "comments" ? <CommentsPanel {...commentScope} total={45} onClose={noop} />
   : mode === "topics" ? <TopicsPage onBack={noop} wide />
   : <TopicPage slug={identity} name="测试专题" onBack={noop} wide />;
   return <div style={{position:"relative",height:"100vh"}}>{page}</div>;
@@ -72,6 +73,8 @@ try {
         localStorage.setItem("hghubx_auto_line","off");
         const f = window.listAudit = { mode:${JSON.stringify(mode)}, calls:[], observers:new Set(), active:0,
           failures:${JSON.stringify(mode === "tag-failure" ? [2] : [])},held:false,pending:[],responseMode:"normal",line:0,
+          sendCalls:[],heldSend:false,pendingSends:[],failSend:false,
+          releaseSends(){this.heldSend=false;this.pendingSends.splice(0).forEach(done=>done());},
           release(){this.held=false;this.pending.splice(0).forEach(done=>done());},
           changeLine(){this.line++;window.dispatchEvent(new Event("hg:line-changed"));},
           intersect() { for (const observer of [...this.observers]) observer.callback([...observer.targets].map(target=>({target,isIntersecting:true,intersectionRatio:1}))); }
@@ -85,9 +88,15 @@ try {
         const user = {id:77,username:"fixture",nickname:"测试用户",counts:{}};
         window.__TAURI_INTERNALS__.invoke = async (command,args={}) => {
           if(command === "app_boot") return {user,logged_in:true,strict_security:true};
+          if(command === "api_comment_send") {
+            f.sendCalls.push({args,line:f.line});
+            if(f.heldSend) await new Promise(done=>f.pendingSends.push(done));
+            if(f.failSend) throw "模拟发送失败";
+            return {ok:true};
+          }
           if(command === "api_user") return user;
           if(command === "api_user_stats") return {video_count:45};
-          if(!["api_search","api_tag_videos","api_user_videos","api_following","api_post_category","api_comments","api_topic","api_topics"].includes(command)) return original(command,args);
+          if(!["api_search","api_tag_videos","api_user_videos","api_following","api_post_category","api_comments","api_post_comments","api_topic","api_topics"].includes(command)) return original(command,args);
           const p=args.page||1;
           const line=f.line;
           f.calls.push({command,page:p,args,line}); f.active++;
@@ -104,7 +113,7 @@ try {
             const identity=args.slug||args.tag||"fixture";
             let items=Array.from({length:end-start+1},(_,i)=>({id:start+i,title:(args.q==="旧关键词"?"过期内容 ":"列表内容 ")+(start+i)+(identity==="fixture"?"":" · "+identity)+(line?" · 线路"+line:""),
               cover:"",tags:[],score:8,hot:5,episode_count:24,is_finished:true,is_original:f.mode.startsWith("original")&&p<3&&args.q!=="旧关键词"?0:1,
-              nickname:"测试用户",user_id:77,text:"测试评论 "+(start+i),time:"刚刚",like_count:0,reply_count:0}));
+              nickname:"测试用户",user_id:77,text:"测试评论 "+(start+i)+(args.ep&&args.ep!==1?" · 集"+args.ep:"")+(args.id&&args.id!==1?" · 视频"+args.id:"")+(line?" · 线路"+line:""),time:"刚刚",like_count:0,reply_count:0}));
             if(f.responseMode==="repeat"&&p>1) items=Array.from({length:20},(_,i)=>({...items[0],id:i+1,title:"列表内容 "+(i+1)}));
             if(f.responseMode==="empty") items=[];
             const result={items,pagination:{page:f.responseMode==="wrong-page"?1:p,pages:3,size:20,total:45}};
@@ -328,6 +337,129 @@ try {
     await page.waitForFunction(()=>window.listAudit.active===0); await frame(page);
     assert.deepEqual(await titles(page),Array.from({length:20},(_,i)=>"列表内容 "+(i+1)));
     assert.deepEqual(await page.evaluate(()=>window.listAudit.calls.map(c=>c.page)),[1,2,1]);
+  });
+  for (const mode of ["search-video", "inplace-video"]) {
+    await test(`${mode}：首批和第二页失败可重试原页`, mode, "search-fixes", async page => {
+      const query = page.getByRole("textbox").first();
+      await page.evaluate(() => { window.listAudit.failures = [1]; });
+      await query.fill("恢复测试"); await query.press("Enter");
+      await page.getByRole("button", { name: "重试", exact: true }).waitFor();
+      await page.evaluate(() => { window.listAudit.failures = [2]; });
+      await page.getByRole("button", { name: "重试", exact: true }).click(); await waitCount(page, 20);
+      await page.getByRole("button", { name: "加载更多", exact: true }).click();
+      await page.getByRole("button", { name: "重试", exact: true }).waitFor();
+      assert.equal((await titles(page)).length, 20);
+      await page.evaluate(() => { window.listAudit.failures = []; });
+      await page.getByRole("button", { name: "重试", exact: true }).click(); await waitCount(page, 39);
+      assert.deepEqual(await page.evaluate(() => window.listAudit.calls.map(c => c.page)), [1, 1, 2, 2]);
+    });
+    await test(`${mode}：同步提交去重且切线路忽略旧响应`, mode, "search-fixes", async page => {
+      const query = page.getByRole("textbox").first(); await query.fill("线路测试");
+      await page.evaluate(() => { window.listAudit.held = true; const form = document.querySelector("form"); form.requestSubmit(); form.requestSubmit(); });
+      await page.waitForFunction(() => window.listAudit.active > 0);
+      assert.equal(await page.evaluate(() => window.listAudit.calls.length), 1, "同轮提交只请求一次");
+      await page.evaluate(() => { window.listAudit.held = false; window.listAudit.changeLine(); });
+      await page.getByRole("button", { name: "列表内容 1 · 线路1", exact: true }).waitFor();
+      await page.evaluate(() => window.listAudit.release());
+      await page.waitForFunction(() => window.listAudit.active === 0); await frame(page);
+      assert((await titles(page)).every(title => title.endsWith(" · 线路1")), "旧线路结果不能覆盖新线路");
+      await page.getByRole("button", { name: "加载更多", exact: true }).click(); await waitCount(page, 39);
+    });
+  }
+  await test("全局搜索：换词与类型切换不混入迟到结果", "search-video", "search-fixes", async page => {
+    const query = page.getByRole("textbox").first();
+    await page.evaluate(() => { window.listAudit.held = true; });
+    await query.fill("旧关键词"); await query.press("Enter");
+    await page.waitForFunction(() => window.listAudit.active === 1);
+    await page.evaluate(() => { window.listAudit.held = false; });
+    await query.fill("新关键词"); await query.press("Enter"); await waitCount(page, 20);
+    await page.getByRole("button", { name: "帖子", exact: true }).click();
+    await page.waitForFunction(() => window.listAudit.calls.some(c => c.args.kind === "post"));
+    await page.evaluate(() => window.listAudit.release());
+    await page.waitForFunction(() => window.listAudit.active === 0); await frame(page);
+    assert((await titles(page)).every(title => !title.startsWith("过期内容")));
+    assert.equal(await page.getByRole("button", { name: "帖子", exact: true }).getAttribute("aria-pressed"), "true");
+  });
+  await test("评论：首批失败可重试，失败不冒充空列表", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true);
+    await page.evaluate(() => { window.listAudit.failures=[1]; window.listAudit.changeComment({videoId:2,ep:1,kind:"video"}); });
+    await page.getByText("评论加载失败", {exact:true}).waitFor();
+    assert.equal(await page.getByText("还没有评论", {exact:true}).count(), 0);
+    await page.evaluate(() => { window.listAudit.failures=[]; });
+    await page.getByRole("button", {name:"重试",exact:true}).click();
+    await page.getByText("测试评论 20 · 视频2", {exact:true}).waitFor();
+  });
+  await test("评论：第二页失败保留已有评论，重试原页且重复点击去重", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true); await page.evaluate(() => { window.listAudit.failures=[2]; });
+    await page.getByRole("button", {name:"查看更多",exact:true}).click();
+    await page.getByRole("button", {name:"重试",exact:true}).waitFor(); await waitCount(page,20,true);
+    await page.evaluate(() => { window.listAudit.failures=[]; window.listAudit.held=true; });
+    await page.getByRole("button", {name:"重试",exact:true}).evaluate(b=>{b.click();b.click();});
+    await page.waitForFunction(()=>window.listAudit.active>0);
+    assert.deepEqual(await page.evaluate(()=>window.listAudit.calls.map(c=>c.page)),[1,2,2]);
+    await page.evaluate(()=>window.listAudit.release()); await waitCount(page,39,true);
+    await page.getByRole("button", {name:"查看更多",exact:true}).click(); await waitCount(page,45,true);
+  });
+  await test("评论：切集、切视频及线路后丢弃旧响应", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true); await page.evaluate(()=>{window.listAudit.held=true;});
+    await page.getByRole("button", {name:"查看更多",exact:true}).click();
+    await page.waitForFunction(()=>window.listAudit.active===1);
+    await page.evaluate(()=>{window.listAudit.held=false;window.listAudit.changeComment({videoId:2,ep:2,kind:"video"});});
+    await page.getByText("测试评论 20 · 集2 · 视频2",{exact:true}).waitFor();
+    await page.evaluate(()=>window.listAudit.release()); await page.waitForFunction(()=>window.listAudit.active===0); await frame(page);
+    assert.equal(await page.getByText("测试评论 21",{exact:true}).count(),0);
+    await page.evaluate(()=>window.listAudit.changeLine());
+    await page.getByText("测试评论 20 · 集2 · 视频2 · 线路1",{exact:true}).waitFor();
+    await page.evaluate(()=>window.listAudit.changeComment({videoId:3,ep:1,kind:"post"}));
+    await page.waitForFunction(()=>window.listAudit.calls.some(c=>c.command==="api_post_comments"));
+  });
+  await test("评论：发送同步去重、失败保留草稿并可重试", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true); const input=page.getByRole("textbox").first(); await input.fill("需要保留的草稿");
+    await page.evaluate(()=>{window.listAudit.heldSend=true;window.listAudit.failSend=true;const form=document.querySelector("form");form.requestSubmit();form.requestSubmit();});
+    await page.waitForFunction(()=>window.listAudit.sendCalls.length>0);
+    assert.equal(await page.evaluate(()=>window.listAudit.sendCalls.length),1);
+    await page.evaluate(()=>window.listAudit.releaseSends());
+    await page.waitForFunction(()=>!document.querySelector('button[type="submit"]').disabled);
+    assert.equal(await input.inputValue(),"需要保留的草稿");
+    await page.evaluate(()=>{window.listAudit.failSend=false;});await page.locator("form").evaluate(f=>f.requestSubmit());
+    await page.waitForFunction(()=>document.querySelector("input").value==="");
+    assert.equal(await page.evaluate(()=>window.listAudit.sendCalls.length),2);
+  });
+  await test("评论：旧发送结果不清空新剧集草稿或刷新新列表", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true); await page.getByRole("textbox").fill("旧草稿");
+    await page.evaluate(()=>{window.listAudit.heldSend=true;document.querySelector("form").requestSubmit();});
+    await page.waitForFunction(()=>window.listAudit.sendCalls.length===1);
+    await page.evaluate(()=>window.listAudit.changeComment({videoId:1,ep:2,kind:"video"}));
+    await page.getByText("测试评论 20 · 集2",{exact:true}).waitFor();
+    await page.getByRole("textbox").fill("新剧集草稿");
+    const calls=await page.evaluate(()=>window.listAudit.calls.length);
+    await page.evaluate(()=>window.listAudit.releaseSends());await frame(page);
+    assert.equal(await page.getByRole("textbox").inputValue(),"新剧集草稿");
+    assert.equal(await page.evaluate(()=>window.listAudit.calls.length),calls);
+  });
+  await test("评论：换账号后旧发送结果不影响新账号草稿", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true); await page.getByRole("textbox").fill("旧账号草稿");
+    await page.evaluate(()=>{window.listAudit.heldSend=true;document.querySelector("form").requestSubmit();});
+    await page.waitForFunction(()=>window.listAudit.sendCalls.length===1);
+    await page.evaluate(()=>window.listAudit.changeUser({id:88,username:"new-user",nickname:"新账号"}));
+    await page.waitForFunction(()=>!document.querySelector("input").disabled); await waitCount(page,20,true);
+    await page.getByRole("textbox").fill("新账号草稿");
+    const calls=await page.evaluate(()=>window.listAudit.calls.length);
+    await page.evaluate(()=>window.listAudit.releaseSends()); await frame(page);
+    assert.equal(await page.getByRole("textbox").inputValue(),"新账号草稿");
+    assert.equal(await page.evaluate(()=>window.listAudit.calls.length),calls);
+  });
+  await test("评论：异常数据与页码不清空已有评论，恢复后重试原页", "comments", "comment-fixes", async page => {
+    await waitCount(page,20,true);
+    for (const responseMode of ["malformed","wrong-page"]) {
+      await page.evaluate(mode=>{window.listAudit.responseMode=mode;},responseMode);
+      await page.getByRole("button",{name:"查看更多",exact:true}).click();
+      await page.getByRole("button",{name:"重试",exact:true}).waitFor();
+      assert.equal(await page.locator('p').filter({hasText:/^测试评论 /}).count(),responseMode==="malformed"?20:39);
+      await page.evaluate(()=>{window.listAudit.responseMode="normal";});
+      await page.getByRole("button",{name:"重试",exact:true}).click();
+      await waitCount(page,responseMode==="malformed"?39:45,true);
+    }
   });
   assert.deepEqual(report.external,[]); assert.deepEqual(report.errors,[]);
   if(report.failed.length) process.exitCode=1;

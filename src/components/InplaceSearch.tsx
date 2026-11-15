@@ -2,6 +2,7 @@ import { Button, Form, Input } from "./ios/controls";
 import { Loader } from "./ios/effects";
 import { useEffect, useRef, useState } from "react";
 import { api, fmt } from "../api";
+import { useStore } from "../store";
 import type { Post, VideoCard } from "../types";
 import { MediaCard, Masonry } from "./cards";
 import { Empty, Img } from "./ui";
@@ -20,6 +21,11 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
   onClose: () => void;
   wide?: boolean;
 }) {
+  const { lineEpoch } = useStore();
+  const requestScope = `${lineEpoch}:${kind}:${scope ?? ""}`;
+  const currentScope = useRef(requestScope);
+  currentScope.current = requestScope;
+  const previousScope = useRef(requestScope);
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [items, setItems] = useState<VideoCard[]>([]);
@@ -35,11 +41,21 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
   const rawSeen = useRef(new Set<number>());
   /* 请求序号：新关键词或清空时自增，过期请求的结果直接丢弃 */
   const seqRef = useRef(0);
-  useEffect(() => () => { seqRef.current++; busy.current = false; }, []);
+  useEffect(() => {
+    if (previousScope.current !== requestScope) {
+      previousScope.current = requestScope;
+      setItems([]); setPosts([]); setPage(0); setPages(1); setErr(null); setFailedPage(null);
+      if (submitted) void run(submitted, 1);
+    }
+    return () => { seqRef.current++; busy.current = false; };
+  }, [requestScope]);
+  const close = () => { seqRef.current++; busy.current = false; onClose(); };
 
   const run = async (keyword: string, p: number) => {
     if ((busy.current && (p > 1 || (keyword === pendingKeyword.current && pendingPage.current === 1))) || (p > 1 && p > pages)) return;
     const seq = p === 1 ? ++seqRef.current : seqRef.current;
+    const context = requestScope;
+    const valid = () => seq === seqRef.current && currentScope.current === context;
     if (p === 1) rawSeen.current.clear();
     pendingKeyword.current = keyword;
     pendingPage.current = p;
@@ -51,7 +67,7 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
       const res = kind === "post"
         ? await api.searchPosts(keyword, p, 20)
         : await api.search(keyword, p, 20, "video");
-      if (seq !== seqRef.current) return;
+      if (!valid()) return;
       const list = res?.items;
       if (!Array.isArray(list) || list.some(item => !item || !Number.isFinite(item.id))) {
         throw new Error("搜索结果暂不可用，请重试");
@@ -93,11 +109,11 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
       setPages(pagination ? Math.max(p, pagination.pages) : p);
       setErr(null);
     } catch (e) {
-      if (seq !== seqRef.current) return;
+      if (!valid()) return;
       setErr((e as Error).message || "搜索失败");
       setFailedPage(p);
     } finally {
-      if (seq === seqRef.current) {
+      if (valid()) {
         busy.current = false;
         setLoading(false);
       }
@@ -106,7 +122,7 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
 
   const submit = (k: string) => {
     const kk = k.trim();
-    if (!kk) return;
+    if (!kk || (busy.current && kk === pendingKeyword.current && pendingPage.current === 1)) return;
     setSubmitted(kk);
     setItems([]);
     setPosts([]);
@@ -123,7 +139,7 @@ export function InplaceSearch({ kind, postLabel = "吃瓜帖", scope, onOpenVide
   return (
     <div className="ios-page absolute inset-0 z-20 bg-bg flex flex-col">
       <div className="shrink-0 px-4 pb-3 flex items-center gap-2.5 bg-s1" style={{ paddingTop: "calc(var(--sat, 0px) + 12px)" }}>
-        <Button onClick={onClose} className="w-9 h-9 rounded-full flex items-center justify-center text-on hover:bg-s3 pressable" aria-label="退出搜索"><IBack size={19} /></Button>
+        <Button onClick={close} className="w-9 h-9 rounded-full flex items-center justify-center text-on hover:bg-s3 pressable" aria-label="退出搜索"><IBack size={19} /></Button>
         <Form className="flex-1 flex items-center gap-2 h-11 rounded-(--r-ctl) bg-s3 px-3.5 focus-within:bg-s4 transition-colors"
           onSubmit={(e) => { e.preventDefault(); submit(q); }}>
           <ISearch size={17} className="text-mut shrink-0" />

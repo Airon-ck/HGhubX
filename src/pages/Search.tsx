@@ -11,7 +11,7 @@ import { IBack, IChevR, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } fro
 const HOT_TAGS = ["都市", "逆袭", "古风", "系统", "后宫", "校园", "仙侠", "职场", "大男主", "御姐", "脑洞", "奇幻"];
 
 export default function Search({ active, wide }: { active: boolean; wide: boolean }) {
-  const { push, searchHist, addSearch, clearSearchHist, toast } = useStore();
+  const { push, searchHist, addSearch, clearSearchHist, toast, lineEpoch } = useStore();
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [tab, setTab] = useState<"video" | "post">("video");
@@ -25,6 +25,22 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const busy = useRef(false);
   /* 请求序号：新关键词或清空时自增，过期请求的结果直接丢弃 */
   const seqRef = useRef(0);
+  const pending = useRef<{ keyword: string; kind: "video" | "post"; page: number } | null>(null);
+  const failedPage = useRef(1);
+  const rawSeen = useRef(new Set<number>());
+  const currentLine = useRef(lineEpoch);
+  currentLine.current = lineEpoch;
+  const previousLine = useRef(lineEpoch);
+  useEffect(() => {
+    if (previousLine.current !== lineEpoch) {
+      previousLine.current = lineEpoch;
+      setItems([]); setPosts([]); setPage(0); setPages(1); setErr(null);
+      hotBusy.current = false; hotLoadedAt.current = 0; setHotVideos([]);
+      if (submitted) void run(submitted, 1, tab);
+      else if (active) void refreshHot();
+    }
+    return () => { seqRef.current++; busy.current = false; };
+  }, [lineEpoch]);
   const [hotVideos, setHotVideos] = useState<HotSearchVideo[]>([]);
   const [hotLoading, setHotLoading] = useState(false);
   const [hotError, setHotError] = useState<string | null>(null);
@@ -42,15 +58,16 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     hotBusy.current = true;
     setHotLoading(true);
     setHotError(null);
+    const line = lineEpoch;
     try {
       const res = await api.searchHot();
+      if (currentLine.current !== line) return;
       setHotVideos(res.items);
       hotLoadedAt.current = Date.now();
     } catch (e) {
-      setHotError(e instanceof Error ? e.message : "热搜榜加载失败，请重试");
+      if (currentLine.current === line) setHotError(e instanceof Error ? e.message : "热搜榜加载失败，请重试");
     } finally {
-      hotBusy.current = false;
-      setHotLoading(false);
+      if (currentLine.current === line) { hotBusy.current = false; setHotLoading(false); }
     }
   };
   useEffect(() => {
@@ -59,36 +76,46 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   }, [active]);
 
   const run = async (keyword: string, p: number, kind: "video" | "post" = tab) => {
-    if (p > 1 && (busy.current || p > pages)) return;
+    if ((busy.current && (p > 1 || (pending.current?.keyword === keyword && pending.current.kind === kind && pending.current.page === 1))) || (p > 1 && p > pages)) return;
     const seq = p === 1 ? ++seqRef.current : seqRef.current;
+    const line = lineEpoch;
+    const valid = () => seq === seqRef.current && currentLine.current === line;
+    if (p === 1) rawSeen.current.clear();
+    pending.current = { keyword, kind, page: p };
     busy.current = true;
-    setLoading(true);
+    setLoading(true); setErr(null);
     try {
       const res = await api.search(keyword, p, 20, kind);
-      if (seq !== seqRef.current) return;
+      if (!valid()) return;
+      const list = res?.items;
+      if (!Array.isArray(list) || list.some(item => !item || !Number.isFinite(item.id))) throw new Error("搜索结果暂不可用，请重试");
+      const pagination = res.pagination;
+      if (pagination && (pagination.page !== p || !Number.isInteger(pagination.pages) || pagination.pages < 0 ||
+        (pagination.pages < p && !(p === 1 && pagination.pages === 0 && !list.length)))) throw new Error("服务器返回的页码异常，请重试或切换线路");
+      if (p > 1 && list.length > 0 && list.every(item => rawSeen.current.has(item.id))) throw new Error("这一页没有返回新的内容，请重试或切换线路");
       if (kind === "post") {
-        const list = (res?.items || []) as unknown as Post[];
         setPosts((prev) => {
           const base = p === 1 ? [] : prev;
           const seen = new Set(base.map((x) => x.id));
-          return [...base, ...list.filter((x) => !seen.has(x.id))];
+          return [...base, ...(list as unknown as Post[]).filter(x => { if (seen.has(x.id)) return false; seen.add(x.id); return true; })];
         });
       } else {
-        const list = (res?.items || []) as unknown as VideoCard[];
         setItems((prev) => {
           const base = p === 1 ? [] : prev;
           const seen = new Set(base.map((x) => x.id));
-          return [...base, ...list.filter((x) => !seen.has(x.id))];
+          return [...base, ...list.filter(x => { if (seen.has(x.id)) return false; seen.add(x.id); return true; })];
         });
       }
+      list.forEach(item => rawSeen.current.add(item.id));
       setPage(p);
-      setPages(res?.pagination?.pages || 1);
+      setPages(pagination ? Math.max(p, pagination.pages) : p);
       setErr(null);
     } catch (e) {
-      if (seq !== seqRef.current) return;
+      if (!valid()) return;
+      failedPage.current = p;
       setErr((e as Error).message || "搜索失败");
     } finally {
-      if (seq === seqRef.current) {
+      if (valid()) {
         busy.current = false;
         setLoading(false);
       }
@@ -108,7 +135,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
 
   const submit = (keyword: string) => {
     const k = keyword.trim();
-    if (!k) return;
+    if (!k || (busy.current && pending.current?.keyword === k && pending.current.kind === tab && pending.current.page === 1)) return;
     setSubmitted(k);
     addSearch(k);
     setItems([]);
@@ -130,7 +157,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           <ISearch size={17} className="text-mut shrink-0" />
           <Input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索短剧、帖子、题材…"
             className="flex-1 min-w-0 bg-transparent text-[14px] text-on placeholder-dim outline-none" />
-          {q && <Button aria-label="关闭" type="button" onClick={() => { seqRef.current++; busy.current = false; setLoading(false); setQ(""); setSubmitted(""); setItems([]); setPosts([]); }} className="ios-icon-button ios-search-clear"><IClose size={16} /></Button>}
+          {q && <Button aria-label="关闭" type="button" onClick={() => { seqRef.current++; busy.current = false; setLoading(false); setErr(null); setPage(0); setPages(1); setQ(""); setSubmitted(""); setItems([]); setPosts([]); }} className="ios-icon-button ios-search-clear"><IClose size={16} /></Button>}
         </Form>
         <Button onClick={() => push({ kind: "ranks" })} aria-label="排行榜"
           variant="primary" className="ios-icon-button ios-search-shortcut">
@@ -228,6 +255,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                 )}
                 <div className="flex justify-center py-4">
                   {loading ? <Loader className="w-6 h-6 spinner" />
+                    : err ? <div role="status" className="flex flex-col items-center gap-2 text-[13px] text-mut"><p>{err}</p><Button onClick={() => run(submitted, failedPage.current)} className="px-5 h-9 rounded-(--r-ctl) bg-s3">重试</Button></div>
                     : page < pages ? (
                       <Button onClick={() => run(submitted, page + 1)} className="px-5 h-9 rounded-(--r-ctl) bg-s3 text-[13px] text-on/85 pressable">加载更多</Button>
                     ) : <span className="text-[12px] text-dim">— 已经到底啦 —</span>}
@@ -237,7 +265,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
               <div className="flex justify-center py-12"><Loader className="w-8 h-8 spinner" /></div>
             ) : (
               <Empty icon={<ISearch size={26} />} title={err || "没有找到相关内容"} sub="换个关键词试试，比如「都市」「逆袭」"
-                action="看看热榜" onAction={() => push({ kind: "ranks" })} />
+                action={err ? "重试" : "看看热榜"} onAction={() => err ? void run(submitted, failedPage.current) : push({ kind: "ranks" })} />
             )}
           </>
         )}
