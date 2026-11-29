@@ -22,6 +22,10 @@
   },
   "bundle": {
     "targets": ["app", "dmg"],
+    "resources": {
+      "binaries/ffmpeg-universal-apple-darwin": "ffmpeg",
+      "binaries/FFMPEG-NOTICE.txt": "FFMPEG-NOTICE.txt"
+    },
     "macOS": {
       "signingIdentity": "-"
     }

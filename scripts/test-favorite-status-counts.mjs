@@ -161,6 +161,38 @@ try {
   await filterMenu.waitFor({ state: "detached" });
 
   console.log("PASS: combined watch and release filters stay independent, intersect, and follow new episodes");
+  await context.close();
+  const library = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await library.addInitScript(installFixture, { theme: "dark", titles: ["片库分页"] });
+  await library.addInitScript(() => {
+    const favs = Array.from({ length: 37 }, (_, i) => i + 1);
+    const history = favs.map((id, i) => ({ id, ep: 1, t: i + 1, dur: 90, at: 100 - i }));
+    localStorage.setItem("hghubx_app_v1", JSON.stringify({ favs, history }));
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
+      const value = await invoke(command, args);
+      return command === "api_video" ? { ...value, id: args.id, title: "片库条目 " + args.id } : value;
+    };
+  });
+  const libraryPage = await library.newPage();
+  await libraryPage.route("**/*", route => new URL(route.request().url()).origin === new URL(origin).origin ? route.continue() : route.abort());
+  await libraryPage.goto(new URL("/tests/ui-feedback.html", origin).href, { waitUntil: "networkidle" });
+  const browserList = libraryPage.locator(".ios-page-body");
+  const browserTitles = browserList.locator(".ios-poster-title");
+  const checkAllEntries = async () => {
+    const countAtLeast = n => libraryPage.waitForFunction(n => document.querySelectorAll(".ios-page-body .ios-poster-title").length >= n, n);
+    await countAtLeast(12);
+    for (const count of [24, 36, 37]) {
+      await browserList.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await countAtLeast(count);
+    }
+    assert.deepEqual(await browserTitles.allInnerTexts(), Array.from({ length: 37 }, (_, i) => "片库条目 " + (i + 1)));
+  };
+  await checkAllEntries();
+  await libraryPage.getByRole("button", { name: "观看历史", exact: true }).click();
+  await checkAllEntries();
+  await library.close();
+  console.log("PASS: favorites and history reach the final partial page with all 37 items in order");
 } catch (error) {
   console.error(error); process.exitCode = 1;
 } finally {

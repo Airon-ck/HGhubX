@@ -1,11 +1,13 @@
-import { lazy, Suspense, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
+import { lazy, Suspense, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { fmtTime } from "../../shared/api/api";
+import { fmtTime, supportsVideoDownloads } from "../../shared/api/api";
 import type { Episode, Post, VideoCard } from "../../shared/api/types";
 import { useStore, type PageInput, type Toast } from "../../shared/model/store";
 import { Sheet } from "../../shared/ui/ui";
 import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type VideoHandle } from "../playback";
+import type { DownloadContext } from "../playback/DownloadPanel";
+import type { PlaybackQuality } from "../playback/VideoSurface";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
@@ -17,6 +19,7 @@ import {
 import { tr } from "../../shared/i18n";
 import { hasPlaybackCapability } from "../../shared/lib/demoSource";
 
+const DownloadPanel = lazy(() => import("../playback/DownloadPanel"));
 const VideoDetailsPanel = lazy(() => import("./VideoDetailsPanel"));
 const EpisodesPanel = lazy(() => import("./Panels").then(m => ({ default: m.EpisodesPanel })));
 const CommentsPanel = lazy(() => import("./Panels").then(m => ({ default: m.CommentsPanel })));
@@ -57,6 +60,9 @@ type Props = {
   setPreferHevc: (v: boolean) => void;
   portraitFit: "contain" | "cover";
   setPortraitFit: Dispatch<SetStateAction<"contain" | "cover">>;
+  quality: PlaybackQuality | null;
+  codecQuality: "HD" | "SD" | null;
+  hasHevc: boolean;
   playKey: string;
   curId: number;
   curEp: number;
@@ -98,13 +104,15 @@ export function FeedPlayerShellChrome({
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
   paused, duration, rate, setRate, effRate, holdRate = 0,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, portraitFit, setPortraitFit,
-  playKey, curId, curEp, index, effectiveLength, kind, meta, likeCount, collectCount, episodes, related,
+  quality, codecQuality, hasHevc, playKey, curId, curEp, index, effectiveLength, kind, meta, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
   pickEp, go, togglePip, lockControls, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities } = useStore();
+  const { capabilities, activeSource, accountScope, lineEpoch } = useStore();
+  const [download, setDownload] = useState<{ key: string; context: DownloadContext } | null>(null);
+  const downloadKey = JSON.stringify([activeSource?.id, accountScope, lineEpoch, curId, curEp]);
   const playbackDisabled = kind === "video" && !hasPlaybackCapability(capabilities);
   const liveMeta = { ...meta, like: likeCount, collect: collectCount };
   const landscapeStage = rotated || vpLandscape;
@@ -123,6 +131,37 @@ export function FeedPlayerShellChrome({
       : "calc(var(--sat, 0px) + 6px)";
   const activePct = barPct ?? (scrub ? scrub.pct / 100 : null);
   const scrubbing = activePct !== null;
+  const levelText = (level: PlaybackQuality["levels"][number]) => {
+    if (level.width > 0 && level.height > 0) {
+      return level.width < level.height ? `${level.width}×${level.height}` : `${level.height}p`;
+    }
+    return level.bitrate > 0 ? `${Math.round(level.bitrate / 1000)} kbps` : tr("原始画质");
+  };
+  const currentLevel = quality?.levels.find(level => level.index === quality.current)
+    ?? (quality?.levels.length === 1 ? quality.levels[0] : undefined);
+  const currentLabel = currentLevel ? levelText(currentLevel) : codecQuality;
+  const canDownload = Boolean(isDesktop && supportsVideoDownloads() && activeSource?.id && kind === "video" && codecQuality);
+  const openDownload = () => {
+    if (!canDownload || !activeSource) return;
+    const selectedLevel = quality?.levels.find(level => level.index === quality.selected) ?? currentLevel;
+    setDownload({ key: downloadKey, context: {
+      sourceId: activeSource.id, videoId: curId, ep: curEp, title: meta.title,
+      source: codecQuality === "HD" ? "hevc" : "main", hasHevc,
+      height: selectedLevel?.height,
+      levels: quality?.levels.map(level => ({ height: level.height, label: levelText(level) })) ?? [],
+    } });
+  };
+  const qualityPicker = quality && quality.levels.length > 1 ? (
+    <select className="ios-input h-8 max-w-32 bg-s1 px-2 text-[12px] text-on" aria-label={tr("清晰度")}
+      title={currentLabel ? tr("当前清晰度：{0}", currentLabel) : undefined}
+      value={quality.levels.some(level => level.index === quality.selected) ? quality.selected : -1}
+      onChange={event => videoRef.current?.setQuality(Number(event.target.value))}>
+      <option value={-1}>{tr("自动")}</option>
+      {quality.levels.map(level => <option key={level.index} value={level.index}>{levelText(level)}</option>)}
+    </select>
+  ) : currentLabel ? (
+    <span className="px-2 text-[12px] text-white/80" aria-label={tr("当前清晰度：{0}", currentLabel)}>{currentLabel}</span>
+  ) : null;
   const detailBody = (onClose?: () => void) => (
     <VideoDetailsPanel meta={liveMeta} videoId={curId} episodeCount={episodes.length}
       related={capabilities.detail.related ? related : []} following={follows.includes(meta.authorId)} followPending={followPending}
@@ -136,7 +175,7 @@ export function FeedPlayerShellChrome({
       {/* 桌面控制条 */}
       {isDesktop && !playbackDisabled && (
         <PlayerControls
-          paused={paused} duration={duration} rate={rate}
+          paused={paused} duration={duration} rate={rate} qualityControl={qualityPicker} onDownload={canDownload ? openDownload : undefined}
           clock={playbackClock}
           muted={muted} volume={volume} theater={theater} fullscreen={fullscreen}
           visible={active && !idle}
@@ -309,6 +348,12 @@ export function FeedPlayerShellChrome({
         </>
       )}
 
+      {canDownload && active && download?.key === downloadKey && (
+        <Suspense fallback={null}>
+          <DownloadPanel context={download.context} onClose={() => setDownload(null)} />
+        </Suspense>
+      )}
+
       {/* 选集 / 评论：桌面停靠在右侧（画面让位），移动端底部弹层 */}
       {isDesktop ? (
         <div className={`desktop-dock-panel ${panel ? "is-open" : ""}`}>
@@ -330,6 +375,10 @@ export function FeedPlayerShellChrome({
               preferHevc={preferHevc} onPreferHevc={setPreferHevc}
               portraitFit={portraitFit} onPortraitFit={setPortraitFit}
               onClose={() => setPanel(null)} />
+            {qualityPicker && <div className="mx-4 mb-4 flex items-center justify-between gap-3 rounded-xl bg-s2 px-3 py-2">
+              <span className="text-[14px] text-on">{tr("清晰度")}</span>
+              {qualityPicker}
+            </div>}
           </Sheet>
 
           {/* 评论：移动端底部弹层（横屏全屏切右侧抽屉） */}

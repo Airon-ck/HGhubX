@@ -1,5 +1,5 @@
 import { Button, Image, Surface } from "./ios/controls";
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { cover, platform } from "../api/api";
 import { getFullscreenElement, onFullscreenChange } from "../lib/fullscreen";
@@ -166,15 +166,39 @@ function ImageLoad({ url, alt, className, eager, raw, loadingIndicator }: {
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [inView, setInView] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const canLoad = Boolean(url) && (eager || inView);
+  useEffect(() => {
+    if (!url || canLoad) return;
+    if (!frame.current || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setInView(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "120px" });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [canLoad, url]);
   /* 封面走本地解密代理，网络抖动会偶发失败：同地址重试两次再落到占位。
      代理入口只读 `u`，多余查询参数会被忽略，用它做重试的缓存戳。 */
   const retryUrl = !url || raw || attempt === 0 ? url : `${url}${url.includes("?") ? "&" : "?"}r=${attempt}`;
+  useLayoutEffect(() => {
+    const node = image.current;
+    if (node?.complete && node.naturalWidth > 0) setOk(true);
+  }, [canLoad, retryUrl]);
+  const loading = Boolean(url) && !ok && !err;
   return (
-    <div className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame">
-      {!ok && !err && <div className="absolute inset-0 shimmer" />}
-      {loadingIndicator && !ok && <div className="absolute inset-0 grid place-items-center"><Loader label={tr("封面加载中")} /></div>}
-      {err && !loadingIndicator && <div className="ios-image-error" role="img" aria-label={alt || tr("封面暂不可用")}>HG</div>}
-      {url && <Image src={retryUrl} alt={alt} loading={eager ? "eager" : "lazy"}
+    <div ref={frame} className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame">
+      {loading && <div className="absolute inset-0 shimmer" />}
+      {loadingIndicator && loading && <div className="absolute inset-0 grid place-items-center"><Loader label={tr("封面加载中")} /></div>}
+      {(!url || err) && <div className="ios-image-error" role="img" aria-label={alt || tr("封面暂不可用")}>HG</div>}
+      {canLoad && <Image key={retryUrl} ref={image} src={retryUrl} alt={alt} loading={eager ? "eager" : "lazy"}
         onLoad={() => { setOk(true); setErr(false); }}
         onError={() => { if (!raw && attempt < 2) setAttempt(attempt + 1); else setErr(true); }}
         className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${ok ? "opacity-100" : "opacity-0"}`} draggable={false} />}

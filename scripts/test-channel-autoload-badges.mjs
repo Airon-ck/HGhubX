@@ -43,10 +43,10 @@ try {
   }
   browser = await chromium.launch({ headless: true, executablePath });
 
-  const openChannel = async ({ viewport, blockedTags = [], pageData }) => {
+  const openChannel = async ({ viewport, blockedTags = [], pageData, verifyRetry = false }) => {
     const context = await browser.newContext({ viewport });
     await context.addInitScript(installFixture, { theme: "dark", titles: ["占位剧"] });
-    await context.addInitScript(({ blockedTags, pageData }) => {
+    await context.addInitScript(({ blockedTags, pageData, verifyRetry }) => {
       localStorage.setItem("hghubx_usage_agreement", JSON.stringify({
         version: "2026-11-15-v1", accepted: true, acceptedAt: "2026-11-15T00:00:00.000Z",
       }));
@@ -59,15 +59,30 @@ try {
         localStorage.removeItem("hghubx_content_preferences_v1");
       }
       window.__channelCalls = [];
+      let line = 0;
+      window.switchFixtureLine = () => {
+        line++;
+        window.dispatchEvent(new Event("hg:line-changed"));
+      };
+      let secondPageAttempts = 0;
       const origInvoke = window.__TAURI_INTERNALS__.invoke;
       window.__TAURI_INTERNALS__.invoke = async (cmd, args = {}) => {
         window.__channelCalls.push({ cmd, args });
         if (cmd === "api_category") {
           const p = args.page || 1;
-          const items = pageData[p] || [];
+          const requestLine = line;
+          const items = requestLine
+            ? [{ ...pageData[1][0], id: 9001, title: "切换线路后的首屏" }]
+            : pageData[p] || [];
+          let reportedPage = p;
+          if (verifyRetry && !requestLine && p === 2 && ++secondPageAttempts === 1) reportedPage = 1;
+          if (verifyRetry && !requestLine && p === 3) {
+            await new Promise(resolve => { window.releaseOldChannelPage = resolve; });
+            window.oldChannelPageReleased = true;
+          }
           return {
             items,
-            pagination: { page: p, pages: Object.keys(pageData).length, size: items.length, total: 100 },
+            pagination: { page: reportedPage, pages: requestLine ? 1 : Object.keys(pageData).length, size: items.length, total: 100 },
           };
         }
         if (cmd === "api_original_videos") {
@@ -75,7 +90,7 @@ try {
         }
         return origInvoke(cmd, args);
       };
-    }, { blockedTags, pageData });
+    }, { blockedTags, pageData, verifyRetry });
 
     const page = await context.newPage();
     const errors = [];
@@ -179,6 +194,49 @@ try {
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     await context.close();
+  }
+
+  {
+    const p1 = Array.from({ length: 20 }, (_, i) => makeCard(1001 + i));
+    const p2 = Array.from({ length: 20 }, (_, i) => makeCard(2001 + i));
+    const p3 = [makeCard(3001, { title: "旧线路迟到内容" })];
+    const { context, page, errors, external } = await openChannel({
+      viewport: { width: 390, height: 770 },
+      pageData: { 1: p1, 2: p2, 3: p3 },
+      verifyRetry: true,
+    });
+    const scrollToBottom = () => page.evaluate(() => {
+      const scroller = Array.from(document.querySelectorAll(".scroll-y")).pop();
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    const requestedPages = () => page.evaluate(() => {
+      const pages = window.__channelCalls
+        .filter(({ cmd, args }) => cmd === "api_category" && args.cate === "featured" && args.size === 20)
+        .map(({ args }) => args.page);
+      // 首屏可能因 fixture 视频源初始化重载，断言从第一笔翻页请求起。
+      return pages.slice(pages.indexOf(2));
+    });
+    await scrollToBottom();
+    const retry = page.getByRole("button", { name: "重试", exact: true });
+    await retry.waitFor({ timeout: 5000 });
+    assert.deepEqual(await requestedPages(), [2]);
+    assert.equal(await page.getByRole("button", { name: "测试视频 #2001" }).count(), 0, "页码不一致时不可接受整页");
+    await retry.click();
+    await page.getByRole("button", { name: "测试视频 #2001" }).waitFor();
+    assert.deepEqual(await requestedPages(), [2, 2]);
+    await scrollToBottom();
+    await page.waitForFunction(() => typeof window.releaseOldChannelPage === "function");
+    await page.evaluate(() => window.switchFixtureLine());
+    await page.getByRole("button", { name: "切换线路后的首屏" }).waitFor();
+    await page.evaluate(() => window.releaseOldChannelPage());
+    await page.waitForFunction(() => window.oldChannelPageReleased);
+    await page.waitForFunction(() => document.body.textContent.includes("已经到底啦"));
+    assert.deepEqual(await requestedPages(), [2, 2, 3, 1]);
+    assert.equal(await page.getByRole("button", { name: "旧线路迟到内容" }).count(), 0);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    await context.close();
+    console.log("PASS: wrong page retries the same cursor and line changes discard late results");
   }
 
   console.log("PASS: channel poster badges, 72h expiry, normal scroll auto-load, and filtered 2-empty-page breaker");

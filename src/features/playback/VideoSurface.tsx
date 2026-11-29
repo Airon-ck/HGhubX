@@ -22,6 +22,12 @@ if (Hls.version) registerHlsVersion(Hls.version);
 
 type SuperResolutionComponent = typeof import("./SuperResolutionCanvas")["default"];
 
+export type PlaybackQuality = {
+  levels: { index: number; width: number; height: number; bitrate: number }[];
+  current: number;
+  selected: number;
+};
+
 export type VideoHandle = {
   el: () => HTMLVideoElement | null;
   play: (source?: string, automatic?: boolean) => void;
@@ -35,6 +41,8 @@ export type VideoHandle = {
   volume: (v: number) => void;
   isActive: () => boolean;
   isPlayWanted: () => boolean;
+  setQuality: (level: number) => void;
+  prepareQualitySource: (replacement: string) => void;
 };
 
 type Props = {
@@ -58,6 +66,7 @@ type Props = {
   balanceVolume?: boolean;
   /** Settings-driven skip mode: `"intro"` for single/final episodes, `"both"` when a next episode exists. */
   skipTiming?: "intro" | "both";
+  onQuality?: (quality: PlaybackQuality, key: string) => void;
   onTime?: (t: number) => void;
   onDuration?: (d: number) => void;
   onSize?: (w: number, h: number, measurementKey: string) => boolean | void;
@@ -76,7 +85,7 @@ type Props = {
 /** 只负责「播」：hls.js + video 元素，控制条由外层渲染。 */
 const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   { src, poster, autoPlay = true, active = true, fadeIn = true, videoElementRef, measurementKey = src, diagnosticContext = {}, muted = false, loop = false, fit = "contain", volume = 1, rate = 1, ambientGlow = false, balanceVolume = false, skipTiming,
-    onTime, onDuration, onSize, onPlay, onPlaying, onPause, onWaiting, onSeeked, onEnded, onError, onClearError, onClick, className = "" },
+    onQuality, onTime, onDuration, onSize, onPlay, onPlaying, onPause, onWaiting, onSeeked, onEnded, onError, onClearError, onClick, className = "" },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -91,6 +100,15 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   const reportedSizeRef = useRef({ key: "", w: 0, h: 0 });
   const measurementRef = useRef({ key: measurementKey, onSize });
   measurementRef.current = { key: measurementKey, onSize };
+  const qualityCallback = useRef(onQuality);
+  qualityCallback.current = onQuality;
+  const qualityChoice = useRef<{ key: string; level: number } | null>(null);
+  const replacement = useRef<string | null>(null);
+  const publishQuality = (hls: Hls) => {
+    if (!qualityCallback.current || hls !== hlsRef.current || latestSource.current !== attachedSource.current) return;
+    const levels = hls.levels.map(({ width, height, bitrate }, index) => ({ index, width, height, bitrate }));
+    qualityCallback.current({ levels, selected: hls.manualLevel, current: hls.currentLevel }, measurementRef.current.key);
+  };
   const [ready, setReady] = useState(false);
   const [outroCountdown, setOutroCountdown] = useState<number | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -148,6 +166,13 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   const activity = usePlaybackActivity(videoRef, hlsRef, { active, autoPlay, src, trace });
   const proxyRecovery = useProxyPlaybackRecovery(videoRef, src, activity, trace);
 
+  useLayoutEffect(() => {
+    if (replacement.current !== src) return;
+    replacement.current = null;
+    const snapshot = proxyRecovery.resume();
+    if (snapshot) activity.setPlayWanted(snapshot.playing);
+  }, [src, activity.setPlayWanted, proxyRecovery.resume]);
+
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -182,8 +207,33 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     reportSize(videoRef.current);
   }, [measurementKey, src, active]);
 
+  useLayoutEffect(() => {
+    if (qualityChoice.current?.key !== measurementKey) {
+      qualityChoice.current = null;
+      const hls = hlsRef.current;
+      if (hls && attachedSource.current === src) {
+        if (hls.manualLevel !== -1) hls.nextLevel = -1;
+        publishQuality(hls);
+      }
+    }
+  }, [measurementKey, src]);
+
   useImperativeHandle(ref, () => ({
     el: () => videoRef.current,
+    setQuality: level => {
+      const hls = hlsRef.current;
+      if (!hls || attachedSource.current !== latestSource.current || hls.levels.length < 2
+        || !Number.isInteger(level) || level < -1 || level >= hls.levels.length || hls.manualLevel === level) return;
+      qualityChoice.current = { key: measurementRef.current.key, level };
+      // 切换后续分片，保留当前分片、播放位置和暂停意图。
+      hls.nextLevel = level;
+      publishQuality(hls);
+    },
+    prepareQualitySource: nextSrc => {
+      if (!nextSrc || nextSrc === latestSource.current) return;
+      replacement.current = nextSrc;
+      proxyRecovery.stash("quality_source", undefined, nextSrc);
+    },
     play: (source = "handle", automatic = false) => activity.play(source, automatic),
     retry: () => { if (activity.isActive()) proxyRecovery.retry("manual", true); },
     pause: () => activity.pause(),
@@ -309,9 +359,16 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
       hls.loadSource(source.url);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        const choice = qualityChoice.current;
+        if (choice?.key === measurementRef.current.key && choice.level >= 0 && choice.level < hls.levels.length) {
+          hls.loadLevel = choice.level;
+        }
+        publishQuality(hls);
         if (activity.isActive()) hls.startLoad(resume?.time ?? -1);
         if (autoPlay && !resume) activity.play("manifest_autoplay", true);
       });
+      hls.on(Hls.Events.LEVEL_SWITCHED, () => publishQuality(hls));
+      hls.on(Hls.Events.LEVELS_UPDATED, () => publishQuality(hls));
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         recovery.buffered();
         onClearError?.();

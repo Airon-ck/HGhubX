@@ -63,6 +63,9 @@ getrandom = "=0.3.4"
 # macOS 红绿灯垂直居中需要读取 AppKit 按钮尺寸（见 src/macos_titlebar.rs）。
 # 三者均已是 tao/wry 的间接依赖，版本与 Cargo.lock 一致；只开启用到的 feature。
 [target.'cfg(target_os = "macos")'.dependencies]
+m3u8-rs = "=6.0.1"
+tauri-plugin-dialog = "=2.8.4"
+tokio = { version = "1", features = ["fs"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",

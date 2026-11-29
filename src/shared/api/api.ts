@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
   AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, Detail, HotSearchVideo, HotTagItem, Paged, PlayInfo, Post, PostCategory, RankItem, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
@@ -74,7 +74,16 @@ const notifyNet = (r: Parameters<NetObserver>[0]) => {
 };
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const once = () => invoke(cmd, args) as Promise<T>;
+  const once = async () => {
+    const result = await invoke<T>(cmd, args);
+    if (typeof args?.page === "number") {
+      const reportedPage = (result as { pagination?: { page?: number | string } } | null)?.pagination?.page;
+      if (reportedPage != null && Number(reportedPage) !== args.page) {
+        throw new Error(tr("加载失败，请重试"));
+      }
+    }
+    return result;
+  };
   try {
     const r = await once();
     notifyNet({ ok: true, cmd });
@@ -674,4 +683,42 @@ export const fmtTime = (s: number) => {
   const m = Math.floor(s / 60);
   const ss = Math.floor(s % 60);
   return `${m}:${ss.toString().padStart(2, "0")}`;
+};
+
+
+export type DownloadTask = {
+  id: string;
+  video_id: number;
+  ep: number;
+  title: string;
+  source: "main" | "hevc";
+  height: number | null;
+  destination: string;
+  status: string;
+  bytes: number;
+  total: number | null;
+  parts: number;
+  total_parts: number;
+  error: string | null;
+};
+
+export const supportsVideoDownloads = () => isMacos && isTauri();
+
+// 本地下载失败不参与播放接口的自动选线。
+async function downloadCall<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    if (typeof error === "string") throw new Error(tr(error));
+    if (error instanceof Error) throw error;
+    throw new Error(tr("下载操作失败，请重试"));
+  }
+}
+
+export const downloadApi = {
+  list: () => downloadCall<DownloadTask[]>("download_list"),
+  add: (args: { videoId: number; ep: number; title: string; source: "main" | "hevc"; height: number | null; expectedSourceId: string }) =>
+    downloadCall<DownloadTask | null>("download_add", args),
+  action: (id: string, action: "pause" | "resume" | "cancel" | "remove" | "reveal") =>
+    downloadCall<void>("download_action", { id, action }),
 };

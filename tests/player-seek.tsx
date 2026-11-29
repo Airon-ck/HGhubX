@@ -42,7 +42,7 @@ const fixture = {
     fatal: true,
     error: new Error("fixture media failure"),
   }),
-  engineState: () => ({ loading: testHls?.loadingEnabled, buffering: testHls?.bufferingEnabled, levels: testHls?.levels.length }),
+  engineState: () => ({ loading: testHls?.loadingEnabled, buffering: testHls?.bufferingEnabled, levels: testHls?.levels.length, manualLevel: testHls?.manualLevel }),
 };
 let testHls: Hls | undefined;
 const diagnosticTest = new URLSearchParams(location.search).has("diagnostics");
@@ -55,6 +55,7 @@ const portraitFitTest = new URLSearchParams(location.search).has("portrait-fit")
 // 2.2.0 反馈回归：多集详情 + 下一集地址延迟解析，制造切集过渡期窗口。
 // 延迟闸门由测试脚本在页面初始化时注入（window.__playGate）， harness 只消费。
 const swipeEpTest = new URLSearchParams(location.search).has("swipe-ep");
+const qualityTest = new URLSearchParams(location.search).has("quality");
 // Preview fixture: ambient glow is a player prop, so opt in without changing the store.
 const ambientGlow = new URLSearchParams(location.search).get("ambient") === "on";
 if (diagnosticTest) {
@@ -102,8 +103,10 @@ api.play = async (id = 991, ep = 1) => {
     const gate = w.__playGates?.[ep] ?? (ep > 1 ? w.__playGate : undefined);
     if (gate) await gate;
   }
-  const url = swipeEpTest ? `https://media.fixture.invalid/list.m3u8?ep=${ep}` : "https://media.fixture.invalid/list.m3u8";
-  return { id, ep_num: ep, title: "Seek fixture", duration: 90, video_url: url };
+  const resource = qualityTest && ep === 1 ? "master.m3u8" : "list.m3u8";
+  const url = `https://media.fixture.invalid/${resource}${swipeEpTest ? `?ep=${ep}` : ""}`;
+  return { id, ep_num: ep, title: "Seek fixture", duration: 90, video_url: url,
+    video_url_hevc: qualityTest && ep === 1 ? "https://media.fixture.invalid/hevc-fallback.m3u8" : undefined };
 };
 api.video = async (id = 991) => ({
   id, title: id === 991 ? "Seek fixture" : "Other fixture", description: "", cover: "", tags: [], score: 0,

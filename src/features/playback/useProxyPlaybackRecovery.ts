@@ -19,7 +19,7 @@ export function useProxyPlaybackRecovery(
   const latest = useRef({ src, activity, trace });
   latest.current = { src, activity, trace };
 
-  const stash = useCallback((source = "suspend", playWanted?: boolean) => {
+  const stash = useCallback((source = "suspend", playWanted?: boolean, replacementSrc?: string) => {
     const video = videoRef.current;
     const { src, activity, trace } = latest.current;
     if (!src || !video) return;
@@ -27,7 +27,7 @@ export function useProxyPlaybackRecovery(
     const playing = playWanted ?? previous?.playing
       ?? (activity.isActive() && video.readyState >= 2 && !video.error ? !video.paused : activity.isPlayWanted());
     pending.current = {
-      src,
+      src: replacementSrc ?? src,
       time: previous?.time ?? (Number.isFinite(video.currentTime) ? video.currentTime : 0),
       playing,
       rate: previous?.rate ?? video.playbackRate,

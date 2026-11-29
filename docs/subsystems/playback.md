@@ -146,6 +146,15 @@
 - 原生错误不会无限重试：`mediaErrorMessage` 只给用户可理解的
   network/decode/unsupported 提示；手动重试通过 proxy retry 重建媒体连接。
 
+标准版视频播放器使用 hls.js 加载多档 HLS 时，桌面控制条和移动端「播放设置」提供自动及手动档位。切换从后续分片生效，保留当前播放进度、倍速和暂停状态。手动选择按当前账号、线路、剧集和媒体地址隔离，同一条媒体因代理切换重新连接时可恢复选择。单档和原生播放只显示当前画质。标准与 HEVC 切换及 HEVC 回退继续复用媒体恢复快照。
+
+## macOS 单集下载
+
+- 标准版 macOS 播放器的「下载视频」打开单集保存面板，「我的」页面可管理现有任务。面板支持暂停、继续、确认取消和在 Finder 显示完成文件。
+- Rust 通过当前视频源的 `playback` 方法重新取得媒体地址。任务按视频源 ID、账号和线路隔离，切换上下文后停止进行中的任务。网络校验沿用播放客户端，支持直接 MP4 和普通 HLS 点播。
+- 新队列写入应用数据的 `downloads-v3` 目录，2.x 的 `downloads` 目录继续由旧版管理。已导出的 MP4 保留在用户选择的位置。重启后中断的任务需要手动继续。
+- HLS 只把本地分片交给 FFmpeg。合并进程可访问资源包内的工具和自己的工作目录，完成的 MP4 通过临时文件发布，目标已存在时保存失败。
+
 ## 验证命令
 
 ```sh
@@ -153,6 +162,9 @@ pnpm build
 pnpm test:playback --scenarios seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
 node scripts/test-ios-native-media.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
+# macOS，用 FFmpeg 生成或指定本地媒体样本
+node scripts/test-video-download.mjs
+node scripts/test-video-download.mjs --ui
 ```
 
 `pnpm test:playback` 使用本地 HLS fixture，需要 FFmpeg 和 Chromium；它不能替代

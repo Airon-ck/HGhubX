@@ -8,6 +8,7 @@ import { useStore, useStickyToast } from "../../shared/model/store";
 import { Img, registerRotatedToastHost } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { PlaybackLock, VideoSurface, createPlaybackClock, type VideoHandle } from "../playback";
+import { useFeedQuality } from "./useFeedQuality";
 import { useNextEpisodePreheat } from "../playback/nextEpisodePreheat";
 import { useNextEpisodeUrlPrefetch } from "./useNextEpisodePrefetch";
 import { tracePlayback } from "../../shared/diagnostics/playbackDiagnostics";
@@ -210,6 +211,9 @@ export default function Feed({
   const hevcUrl = hevcUrls[playKey] || "";
   const playUrl = preferHevc && hevcUrl ? hevcUrl : mainUrl;
   const measurementKey = JSON.stringify([accountScope, store.lineEpoch, permissionKey, playKey, playUrl]);
+  const { quality, codecQuality, setCodecPreference, updateQuality } = useFeedQuality(
+    measurementKey, videoRef, { mainUrl, hevcUrl, playUrl, preferHevc, setPreferHevc, allowed },
+  );
   // Same-series episode swaps keep the last confirmed series aspect ratio until the new
   // episode reports its own size so .fs-landscape and active toasts never drop to portrait.
   const videoSize = vsize.key === measurementKey || (vsize.scope === permissionKey && vsize.w > 0 && vsize.h > 0)
@@ -539,7 +543,7 @@ export default function Feed({
     const fn = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (panel) { if (e.key === "Escape" && !e.repeat) setPanel(null); return; }
       if (e.key === "ArrowLeft") { e.preventDefault(); seekRelative(-5); return; }
       if (e.key === "ArrowRight") { e.preventDefault(); seekRelative(5); return; }
@@ -654,6 +658,7 @@ export default function Feed({
                         volume={volume} rate={effRate}
                         ambientGlow={ambientGlow}
                         measurementKey={measurementKey}
+                        onQuality={updateQuality}
                         fit={!isDesktop && landscapeVideo && !fs && !vpLandscape ? portraitFit : "contain"}
                         onClick={() => { if (isDesktop) videoRef.current?.toggle(); }}
                         onTime={onTimeTick}
@@ -671,7 +676,7 @@ export default function Feed({
                           if (!isCurrentPlayback()) return;
                           setErr(m); setWaiting(false);
                           if (preferHevc && hevcUrl) {
-                            setPreferHevc(false);
+                            setCodecPreference(false);
                             toast(tr("高清播不了，已切回标准"), "info");
                           }
                         }} />
@@ -697,7 +702,7 @@ export default function Feed({
                   isActive={isActive} isDesktop={isDesktop} fs={fs} clean={clean} controlsLocked={controlsLocked} idle={idle} rotated={rotated} mode={mode} kind={kind}
                   title={title} index={index} effectiveLength={effectiveVideoIds.length} bottomInset={bottomInset}
                   curEp={curEp} duration={duration} meta={meta} post={post} hevcUrl={hevcUrl}
-                  preferHevc={preferHevc} setPreferHevc={setPreferHevc}
+                  preferHevc={preferHevc} setPreferHevc={setCodecPreference}
                   landscapeVideo={landscapeVideo} capsuleOn={capsuleOn} zoom={zoom} setZoom={setZoom}
                   liked={liked} collected={collected} likePending={likePending} collectPending={collectPending}
                   heartBurst={heartBurst} likeCount={likeCount} collectCount={collectCount}
@@ -726,8 +731,8 @@ export default function Feed({
           theater={theater} setTheater={setTheater} fullscreen={fullscreen} controlsLocked={controlsLocked}
           paused={paused} duration={duration} rate={rate} setRate={setRate} effRate={effRate} holdRate={holdSpeed || (holdSlow ? 0.5 : 0)}
           muted={muted} setMuted={setMuted} volume={volume} setVolume={setVolume} swipeEp={swipeEp} setSwipeEp={setSwipeEp}
-          preferHevc={preferHevc} setPreferHevc={setPreferHevc} portraitFit={portraitFit} setPortraitFit={setPortraitFit}
-          playKey={playKey} curId={curId} curEp={curEp} index={index} effectiveLength={effectiveVideoIds.length}
+          preferHevc={preferHevc} setPreferHevc={setCodecPreference} portraitFit={portraitFit} setPortraitFit={setPortraitFit}
+          quality={quality} codecQuality={codecQuality} hasHevc={Boolean(hevcUrl && hevcUrl !== mainUrl)} playKey={playKey} curId={curId} curEp={curEp} index={index} effectiveLength={effectiveVideoIds.length}
           kind={kind} meta={meta} likeCount={likeCount} collectCount={collectCount}
           episodes={episodes} related={related} follows={store.follows} followPending={followPending}
           post={post} articleHtml={articleHtml} panel={panel} setPanel={setPanel}
@@ -739,7 +744,7 @@ export default function Feed({
 
       <FeedMobileTopTools
         isDesktop={isDesktop} controlsLocked={controlsLocked} active={active && !searching} fs={fs} idle={idle}
-        rotated={rotated} clean={clean} currentQuality={playUrl ? (preferHevc && hevcUrl && playUrl === hevcUrl ? "HD" : "SD") : null}
+        rotated={rotated} clean={clean} currentQuality={codecQuality}
         searchLabel={kind === "post" ? tr("搜帖子") : tr("搜视频")}
         onSearch={mode === "context" && capabilities.search ? () => { closePanels(); setSearching(true); } : undefined}
       />

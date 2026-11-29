@@ -1,7 +1,7 @@
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, APP_VERSION, fmt, isMobile, platform } from "../../shared/api/api";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api, APP_VERSION, fmt, isMobile, platform, supportsVideoDownloads } from "../../shared/api/api";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -12,13 +12,14 @@ import { Avatar, Empty, Modal } from "../../shared/ui/ui";
 import { MediaCard } from "../../shared/ui/cards";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
-import { ICheck, IChevR, IClock, IHeart, ILogout, IRefresh, IScan, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
+import { ICheck, IChevR, IClock, IDownload, IHeart, ILogout, IRefresh, IScan, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { registerOverlayBack } from "../../shared/lib/back";
 import TvQrSyncModal from "../settings/TvQrSyncModal";
 
+const DownloadPanel = lazy(() => import("../playback/DownloadPanel"));
 const FAVORITE_REFRESH_TOAST_TAG = "favorite-refresh";
 
 /* Account changes discard cached details synchronously, before another account can paint. */
@@ -35,6 +36,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     clearHistory, removeHistory, push, accountSync, syncAccount, accountGeneration,
     capabilities, setTab: setAppTab,
   } = useStore();
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [scanOpen, setScanOpen] = useState(false);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
@@ -670,6 +672,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
       <div className={`ios-page-heading shrink-0 flex items-center ${scrolled ? "is-scrolled" : ""}`}>
         <h1 className="ios-page-title text-on">{tr("我的")}</h1>
+        {supportsVideoDownloads() && (
+          <Button className="ios-icon-button ml-auto" aria-label={tr("下载管理")} title={tr("下载管理")} onClick={() => setDownloadsOpen(true)}>
+            <IDownload size={19} />
+          </Button>
+        )}
         {isMobile && (
           <div className="ml-auto flex items-center gap-2">
             <Button onClick={() => setScanOpen(true)} aria-label={tr("扫一扫")}
@@ -993,6 +1000,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         {isMobile && <div className="shrink-0 text-center text-[12px] text-dim mt-5">{tr("HGhubX {0} · {1} 客户端", APP_VERSION, platform === "android" ? "Android" : platform === "ios" ? "iOS" : platform === "harmony" ? "HarmonyOS" : platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows")}</div>}
         </div>
       </div>
+      {active && downloadsOpen && supportsVideoDownloads() && (
+        <Suspense fallback={null}><DownloadPanel onClose={() => setDownloadsOpen(false)} /></Suspense>
+      )}
       <Modal open={removeOpen} onClose={() => { if (!removalPending.current) setRemoveOpen(false); }} label={tr("批量移除")}>
         <div className="p-5">
           <h2 className="text-[18px] font-bold">{tab === "history" ? tr("删除所选观看历史") : tr("取消收藏所选内容")}</h2>

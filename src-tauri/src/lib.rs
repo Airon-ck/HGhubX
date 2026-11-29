@@ -2,6 +2,8 @@ mod api;
 mod apple_proxy;
 mod authors;
 mod cache;
+#[cfg(target_os = "macos")]
+mod downloads;
 mod env;
 #[cfg(target_os = "ios")]
 mod ios_layout;
@@ -168,6 +170,14 @@ pub fn run() {
             let _ = (webview, payload);
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                app.handle().plugin(tauri_plugin_dialog::init())?;
+                let root = app.path().app_data_dir()?.join("downloads-v3");
+                let downloads = downloads::Downloads::load(root.clone())
+                    .unwrap_or_else(|error| downloads::Downloads::unavailable(root, error));
+                app.manage(downloads);
+            }
             #[cfg(all(desktop, not(target_env = "ohos")))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -330,6 +340,12 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            downloads::download_list,
+            #[cfg(target_os = "macos")]
+            downloads::download_add,
+            #[cfg(target_os = "macos")]
+            downloads::download_action,
             api::platform::app_boot,
             media_http_origin,
             media_stats::media_rx_bytes,

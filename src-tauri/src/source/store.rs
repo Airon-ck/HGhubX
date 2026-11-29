@@ -242,6 +242,12 @@ impl SourceStore {
         Ok(self.snapshot())
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn active_id(&self) -> Option<String> {
+        let state = self.inner.read().unwrap_or_else(|error| error.into_inner());
+        state.registry.active_source_id.clone()
+    }
+
     pub fn active_package(&self) -> Option<SourcePackage> {
         let g = self.inner.read().unwrap_or_else(|e| e.into_inner());
         let id = g.registry.active_source_id.as_ref()?;

@@ -90,6 +90,8 @@ ad-hoc 签名都不应进入仓库或本机脚本输出。
      按 ABI 产出并用 secrets 中的 keystore `apksigner` 签名，文件名为 `HGhubX_<version>_<abi>.apk`；
      随后 `aapt2 dump badging` 打印实际 `versionCode`。
    - macOS：`quick` 只编 arm64；正式发布编 universal，产物 `HGhubX_<version>_universal.dmg`
+  标准版 macOS 包包含 Universal FFmpeg 和对应许可说明，均在 `Contents/Resources`。
+  本机打包验收检查 `ffmpeg` 的 arm64/x86_64 架构、执行权限、签名和相邻的 `FFMPEG-NOTICE.txt`。
      （quick 为 `_arm64.dmg`），ad-hoc 签名。
    - iOS：`pnpm tauri ios init --ci`，用 PlistBuddy 补横竖屏与相机权限（同时由 `Info.ios.plist` 提供本地网络权限与 `hghubx://` 深链），再跑
      `scripts/build-ios-unsigned.sh <version>`；Xcode `CODE_SIGNING_ALLOWED=NO` 编译后执行 `xattr -cr`、`codesign --force --deep --sign - --timestamp=none`、`otool -l` 校验 `LC_CODE_SIGNATURE` 并以 `zip -qrX` 产出 `HGhubX_<version>_ios.ipa`。
