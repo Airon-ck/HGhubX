@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICheck, ICompress, IExpand, IGlobe, ILockF, INext, IPauseF, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICheck, ICompress, IDownload, IExpand, IGlobe, ILockF, INext, IPauseF, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
 import type { PlaybackClock } from "./playbackClock";
 import { PLAYBACK_RATES } from "./playbackRates";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -66,6 +66,7 @@ type Props = {
   onReplay?: () => void;
   onToggleSwipe?: () => void;
   onToggleQuality?: () => void;
+  onDownload?: () => void;
   onOpenLines?: () => void;
   onOpenShortcuts?: () => void;
 };
@@ -198,7 +199,7 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("feed.next"), swipeEp = false, preferHevc = false,
   qualityOptions, activeQuality = null, qualityMode, qualityPillLabel, onSelectQuality, quickLines, onMenuOpenChange,
   onToggle, onSeek, onSeekInteraction, onScrubbingChange, onRate, onMute, onVolume, onLock, onTheater, onPortraitDock, onFullscreen,
-  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts,
+  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, onDownload,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"speed" | "quality" | "line" | null>(null);
   const speedOpen = openMenu === "speed";
@@ -314,6 +315,11 @@ export default function PlayerControls({
         )}
         <DesktopTimecode clock={clock} previewStore={previewStore} duration={duration} active={clockActive} />
         <div className="player-control-spacer" />
+        {onDownload && (
+          <Button className="player-control" aria-label={tr("download.video")} data-tooltip={tr("download.video")} onClick={onDownload}>
+            <IDownload size={19} strokeWidth={1.7} />
+          </Button>
+        )}
         {hasDynamicQualities ? (
           isLegacyTwoQuality ? (
             <Button

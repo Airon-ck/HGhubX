@@ -183,7 +183,16 @@ function apiDiagnostic(cmd: string, error: ClassifiedApiError) {
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const startSourceEpoch = sourceChangeEpoch;
-  const once = () => invoke(cmd, args) as Promise<T>;
+  const once = async () => {
+    const result = await invoke<T>(cmd, args);
+    if (typeof args?.page === "number") {
+      const reportedPage = (result as { pagination?: { page?: number | string } } | null)?.pagination?.page;
+      if (reportedPage != null && Number(reportedPage) !== args.page) {
+        throw new Error(tr("common.failedToLoadPleaseRetry"));
+      }
+    }
+    return result;
+  };
   try {
     const r = await once();
     notifyNet({ ok: true, cmd });

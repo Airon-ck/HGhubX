@@ -4,6 +4,8 @@ mod authors;
 mod cache;
 mod categories;
 mod desktop_portrait;
+#[cfg(target_os = "macos")]
+mod downloads;
 mod env;
 pub(crate) mod i18n_err;
 mod i18n_packs;
@@ -649,6 +651,14 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                app.handle().plugin(tauri_plugin_dialog::init())?;
+                let root = app.path().app_data_dir()?.join("downloads-v3");
+                let downloads = downloads::Downloads::load(root.clone())
+                    .unwrap_or_else(|error| downloads::Downloads::unavailable(root, error));
+                app.manage(downloads);
+            }
             source::browser_fetch::bind_app(app.handle().clone());
             #[cfg(all(desktop, not(target_env = "ohos")))]
             {
@@ -855,6 +865,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api::platform::app_boot,
+            #[cfg(target_os = "macos")]
+            downloads::download_list,
+            #[cfg(target_os = "macos")]
+            downloads::download_add,
+            #[cfg(target_os = "macos")]
+            downloads::download_action,
             media_http_origin,
             media_stats::media_rx_bytes,
             set_back_intercept,

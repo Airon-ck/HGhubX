@@ -2,7 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import type { Episode, Post, VideoCard } from "../../shared/api/types";
-import { usePreferences, useSourceState, type PageInput, type Toast } from "../../shared/model/store";
+import { supportsVideoDownloads } from "../../shared/api/downloads";
+import type { DownloadContext } from "../playback/DownloadPanel";
+import { useAccountScope, usePreferences, useSourceState, type PageInput, type Toast } from "../../shared/model/store";
 import { openLinePicker } from "../../shared/model/quickOverlays";
 import { isDesktopPortraitDockSupported, togglePortraitDock, usePortraitDock } from "../../shared/model/portraitDock";
 import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared/model/playbackControls";
@@ -34,6 +36,7 @@ import {
   useQuickLines,
 } from "../playback/LandscapeGestureHud";
 
+const DownloadPanel = lazy(() => import("../playback/DownloadPanel"));
 const LanHandoffModal = lazy(() => import("../settings/LanHandoffModal"));
 const VideoDetailsPanel = lazy(() => import("./VideoDetailsPanel"));
 const EpisodesPanel = lazy(() => import("./Panels").then(m => ({ default: m.EpisodesPanel })));
@@ -152,6 +155,7 @@ export function FeedPlayerShellChrome({
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools,
 }: Omit<Props, "clean">) {
   const { capabilities, lineEpoch, activeSource } = useSourceState();
+  const { accountScope } = useAccountScope();
   const { hiddenPlaybackButtons } = usePreferences();
   const portraitDock = usePortraitDock();
   const portraitDockSupported = isDesktop && isDesktopPortraitDockSupported();
@@ -248,6 +252,37 @@ export function FeedPlayerShellChrome({
     });
   }, [duoDockedPanelOpen, setPanel]);
   const playbackDisabled = kind === "video" && !hasPlaybackCapability(capabilities);
+  const downloadKey = JSON.stringify([sourceRev, accountScope, lineEpoch, curId, curEp]);
+  const [download, setDownload] = useState<{ key: string; context: DownloadContext } | null>(null);
+  const canDownload = isDesktop && active && supportsVideoDownloads() && kind === "video"
+    && hasQuality && !playbackDisabled && curId > 0 && curEp > 0
+    && !!activeSource?.id && !isDemoOfflineSource(activeSource);
+  useEffect(() => { setDownload(null); }, [downloadKey, canDownload]);
+
+  function openDownload() {
+    if (!canDownload || !activeSource) return;
+    const hasLegacyEncoding = hasHevc && qualityMode !== "declared" && qualityMode !== "hls";
+    const levels: DownloadContext["levels"] = [];
+    for (const option of qualityOptions ?? []) {
+      if (option.isAuto) continue;
+      if (qualityMode === "declared") {
+        levels.push({ id: option.id, label: option.label, qualityId: option.id, height: option.height });
+      } else if (qualityMode === "hls" && option.kind === "hls-level" && option.height && Number.isInteger(option.height)) {
+        if (!levels.some(level => level.height === option.height)) {
+          levels.push({ id: option.id, label: option.label, height: option.height });
+        }
+      }
+    }
+    setPanel(null);
+    setDownload({
+      key: downloadKey,
+      context: {
+        sourceId: activeSource.id, videoId: curId, ep: curEp, title: meta.title,
+        source: hasLegacyEncoding && preferHevc ? "hevc" : "main",
+        levels, selectedId: levels.find(level => level.id === activeQuality?.id)?.id, hasHevc: hasLegacyEncoding,
+      },
+    });
+  }
   // Resolve the next episode strictly by the source's episode array order (#361), never ep + 1 arithmetic.
   const curEpIndex = episodes.findIndex((ep) => ep.ep_num === curEp);
   const nextEpisode = curEpIndex >= 0 ? episodes[curEpIndex + 1] : undefined;
@@ -317,6 +352,7 @@ export function FeedPlayerShellChrome({
           qualityMode={qualityMode}
           qualityPillLabel={qualityPillLabel}
           onSelectQuality={onSelectQuality}
+          onDownload={canDownload ? openDownload : undefined}
           quickLines={quickLines}
           onMenuOpenChange={setQuickMenu ? (open) => setQuickMenu((cur) => (open ? "desktop" : cur === "desktop" ? null : cur)) : undefined}
           onToggleSwipe={() => { const next = !swipeEp; setSwipeEp(next); toast(next ? tr("feed.verticalSwipeForEpisodesOn") : tr("feed.verticalSwipeForEpisodesOff"), "info", "playback-hint"); }}
@@ -741,6 +777,11 @@ export function FeedPlayerShellChrome({
         </MobilePlayerPopover>
       )}
 
+      {canDownload && download?.key === downloadKey && (
+        <Suspense fallback={null}>
+          <DownloadPanel context={download.context} onClose={() => setDownload(null)} />
+        </Suspense>
+      )}
       {handoffPayload && !isDemoOfflineSource(activeSource) && (
         <Suspense fallback={null}>
           <LanHandoffModal
