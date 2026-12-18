@@ -341,6 +341,7 @@ export function installFixture({ theme, titles, metrics = [], metricPages = 1, m
       if (command === "source_clear_all_cookies" || command === "browser_verify_focus" || command === "browser_verify_cancel" || command === "browser_verify_confirm" || command === "browser_verify_reload" || command === "browser_verify_bounds") return null;
       if (command === "lan_session_stop" || command === "lan_update_local_snapshot" || command === "lan_connect_cancel" || command === "lan_respond_request" || command === "lan_disconnect") return null;
       if (command === "lan_send_handoff") return { ok: true, sourceInstalled: true };
+      if (command === "scan_qr_native") return { outcome: "unavailable" };
       return null;
     },
   };

@@ -543,6 +543,7 @@ export const api = {
     call<TvBidirectionalSyncResult>("tv_peer_pair_code", { ip, port, code, phoneName, includeSource, sync: sync ?? null }),
   tvPeerSync: (pairId: string, ipOverride?: string | null, portOverride?: number | null, includeSource = true, sync?: TvSyncData | null) =>
     call<TvBidirectionalSyncResult>("tv_peer_sync", { pairId, ipOverride: ipOverride ?? null, portOverride: portOverride ?? null, includeSource, sync: sync ?? null }),
+  scanQrNative: () => invoke<NativeQrScanResult>("scan_qr_native"),
 
   /* 局域网互联 v2（跨端对称发现、加密握手、多源传输、分源片库同步与跨屏接力） */
   lanSessionStart: async (opts: {
@@ -667,6 +668,12 @@ export const api = {
   i18nListInstalled: () => call<I18nInstalledPack[]>("i18n_list_installed"),
   i18nReadPack: (locale: string) => call<I18nLoadedPack>("i18n_read_pack", { locale }),
   i18nRemovePack: (locale: string) => call<I18nInstalledPack[]>("i18n_remove_pack", { locale }),
+};
+
+export type NativeQrScanResult = {
+  outcome: "ok" | "cancelled" | "unavailable" | "busy" | "error";
+  value?: string | null;
+  detail?: string | null;
 };
 
 /* ── 更新检查 ───────────────────────────────────────────── */

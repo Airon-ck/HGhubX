@@ -44,6 +44,8 @@ mod ohos_haptic;
 #[cfg(target_env = "ohos")]
 mod ohos_media;
 #[cfg(target_env = "ohos")]
+mod ohos_scan;
+#[cfg(target_env = "ohos")]
 mod ohos_window;
 mod playback_log;
 mod proxy;
@@ -379,6 +381,33 @@ async fn trigger_haptic(
         let _ = (&app, kind, level, duration_ms, amplitude);
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NativeQrScanResult {
+    pub(crate) outcome: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) detail: Option<String>,
+}
+
+/// 调起宿主原生二维码扫描界面（HarmonyOS 经 `@kit.ScanKit` 承担，其余平台返回 `unavailable` 并回退 WebView 相机）。
+#[tauri::command]
+async fn scan_qr_native() -> NativeQrScanResult {
+    #[cfg(target_env = "ohos")]
+    {
+        ohos_scan::scan_qr().await
+    }
+    #[cfg(not(target_env = "ohos"))]
+    {
+        NativeQrScanResult {
+            outcome: "unavailable".to_string(),
+            value: None,
+            detail: None,
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -948,6 +977,7 @@ pub fn run() {
             source::commands::browser_verify_reload,
             source::commands::browser_verify_bounds,
             trigger_haptic,
+            scan_qr_native,
             sync_native_media_session,
             clear_native_media_session,
             playback_log::playback_log_status,
@@ -1164,6 +1194,7 @@ fn register_ohos_bridge_plugins(app_handle: &tauri::AppHandle) {
     ohos_window::register(&ohos_app, app_handle.clone());
     ohos_haptic::register(&ohos_app);
     ohos_media::register(&ohos_app, app_handle.clone());
+    ohos_scan::register(&ohos_app);
     playback_log::register_ohos_share(&ohos_app);
     // 鸿蒙 MainPage.onBackPress 默认回退 true 会吞掉系统边缘返回手势；
     // 在此桥接至前端 `hg:ohos-back`，并按 `OHOS_BACK_INTERCEPT` 决定是否交回系统退后台。
