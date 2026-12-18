@@ -41,7 +41,7 @@
   （共享状态与代次定义于 [`src-tauri/src/net/mod.rs`](../../src-tauri/src/net/mod.rs)）；
   `reqwest`（0.13）精简启用 `rustls-no-provider`、`system-proxy`、`socks`、`gzip`、`json`、`http2`（不含 `brotli`/`charset`/`query`），并通过 `net_pool::rustls_client_config()` 预配置复用已有 `ring` 与 `webpki-roots`（不引入 `aws-lc-rs`，不依赖 Android JNI 或 HarmonyOS 系统证书路径）。
 - 代理配置：[`src-tauri/src/proxy.rs`](../../src-tauri/src/proxy.rs) 的 `Mode`、`Config`、
-  `bind()`、`set()`、`normalize_proxy()`、`write_atomic()`；进程代理环境变量快照（`HGHUBX_PROXY`/`HTTP(S)_PROXY`/`ALL_PROXY`）缓存在 [`src-tauri/src/env.rs`](../../src-tauri/src/env.rs) 的 `proxy_env_snapshot()` 并随 `clear_proxy_env_cache()` 失效；系统探测在
+  `bind()`、`set()`、`normalize_proxy()`、`write_atomic()`（前端配置入口位于 [`src/features/settings/ProxySettings.tsx`](../../src/features/settings/ProxySettings.tsx) 与 [`src/features/settings/proxyUrl.ts`](../../src/features/settings/proxyUrl.ts)，将可选「用户名」与「密码」在提交前统一按百分号编码合入规范代理地址并在回填或整框粘贴带凭据链接时自动拆分解码；前端与 `normalize_proxy()` 均显式拒绝 `socks4`/`socks4a` 携带认证信息并返回 `error.proxySocks4AuthUnsupported`，空白用户名配非空密码返回 `error.proxyAuthMissingUsername`）；进程代理环境变量快照（`HGHUBX_PROXY`/`HTTP(S)_PROXY`/`ALL_PROXY`）缓存在 [`src-tauri/src/env.rs`](../../src-tauri/src/env.rs) 的 `proxy_env_snapshot()` 并随 `clear_proxy_env_cache()` 失效；系统探测在
   [`src-tauri/src/net/proxy_env.rs`](../../src-tauri/src/net/proxy_env.rs) 的
   `proxy_override()`、`system_explicit_proxy()`、`gnome_proxy()`（委托 `net_pool.rs` 单飞 SWR
   `gsettings list-recursively org.gnome.system.proxy`，`XDG_CURRENT_DESKTOP`/`DESKTOP_SESSION` 明确为非 GNOME/GTK 桌面时直接跳过，缺失 `gsettings` 时永久缓存 `NotFound`）、
@@ -150,7 +150,7 @@
    `proxy_probe_error()` 均识别 `InvalidContentType` / `corrupt message`（TLS 端口返回明文 HTTP），
    在有代理时提示核对本机 HTTP 代理协议勿误填 `https://`，直连时归类 `tls_fail` 并给出切 DNS/代理建议。`test_proxy()`
    通过 `probe_proxy_origin()` 对当前激活 origin 发起 `GET {origin}/`（尊重 `strict` 校验并跟进最多 5 跳
-   `301|302|303` 重定向）；未导入源或 `base()` 为空时直接返回明确提示。代理地址只保留协议/主机/端口，
+   `301|302|303` 重定向）；未导入源或 `base()` 为空时直接返回明确提示，遇上游 `HTTP 407` 或错误链命中代理/SOCKS5 认证失败时返回 `error.proxyTestAuthRequired`（[`errorFormat.ts`](../../src/shared/api/errorFormat.ts) 同步将业务 `HTTP 407` 与 SOCKS5 认证失败归类为 `NET_PROXY` 并提示前往「设置 → 代理访问」核对用户名和密码）。代理地址只保留协议/主机/端口，
    `NO_PROXY` 只报“已配置”，错误链中的 userinfo 替换成 `[redacted]@`。
 9. Linux 混合显卡解码选路（[`src-tauri/src/main.rs`](../../src-tauri/src/main.rs)）：仅在未显式设置 `GST_PLUGIN_FEATURE_RANK`、未开启 `__NV_PRIME_RENDER_OFFLOAD`、检测到 Intel（`0x8086`）或 AMD（`0x1002`）核显与 NVIDIA（`/sys/module/nvidia`）共存且核显实际驱动显示（存在 `connected` DRM 输出；无任何连接器状态时退回校验 `boot_vga == 1`，避免台式机/MUX 独显直连误禁 NVDEC），且零子进程核验本机存在对应核显 VA-API 驱动（`iHD`/`i965`/`radeonsi`/`r600`，`LIBVA_DRIVER_NAME=nvidia` 除外）与 GStreamer VA 插件（优先 `libgstva.so`，回退 `libgstvaapi.so`，并严格遵守 `GST_PLUGIN_SYSTEM_PATH_1_0`/`GST_PLUGIN_SYSTEM_PATH` 即使为空串也覆盖默认目录的语义）时，才写入 `GST_PLUGIN_FEATURE_RANK` 降级 `nvh264dec`/`nvh265dec`/`nvvp9dec`/`nvvp8dec`/`nvav1dec`（含旧版 `nv*sldec`）并按核显实际 `renderD<N>` 节点提升对应解码器（`renderD128` 提升 `va*dec:MAX`，非 `renderD128` 提升 `varenderD<N>*dec:MAX`，仅在 `renderD128` 为 NVIDIA 且未装 `nvidia_drv_video.so` 时双列 `va*dec:MAX` 兜底；旧插件则提升 `vaapi*dec:MAX`），避免缺少 VA-API 或 `renderD` 反序时静默退回 CPU 软解；在无硬件 AV1 解码的旧核显（如 Intel TigerLake-H）上仍降级 `nvav1dec:0`，宁可以轻量 CPU 软解处理罕见 AV1 流也不唤醒高功耗独显与跨卡拷贝。
 
