@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { api, fmt, isMobile } from "../../shared/api/api";
+import { api, catalogSortDefaultKey, fmt, isMobile } from "../../shared/api/api";
 import { useAccount, useNavigationActions, useSourceState } from "../../shared/model/store";
 import { useAutoLoadMore } from "../../shared/lib/useAutoLoadMore";
 import { Button, Surface } from "../../shared/ui/ios/controls";
@@ -41,7 +41,8 @@ export function AuthorsPage({ onBack, wide }: { onBack: () => void; wide: boolea
   const canAuthors = sourceStateStatus !== "ready" || capabilities.catalog.authors;
   const canFollow = !capabilities.account || accountFeatures.following;
   const sourceId = activeSource?.id ?? "default";
-  const cacheKey = `${sourceId}:${lineEpoch}`;
+  const authorSortKey = catalogSortDefaultKey(activeSource?.catalog?.authorSorts);
+  const cacheKey = `${sourceId}:${lineEpoch}${authorSortKey ? `:sort:${authorSortKey}` : ""}`;
   useEffect(() => { setFilterQuery(""); setFollowEditing(false); setVisibleCount(AUTHORS_CHUNK_SIZE); }, [cacheKey]);
 
   const accept = useCallback((directory: AuthorDirectory) => {
@@ -62,7 +63,7 @@ export function AuthorsPage({ onBack, wide }: { onBack: () => void; wide: boolea
     }
     setLoading(true); setError("");
     try {
-      const directory = await loadAuthors(cacheKey, force);
+      const directory = await loadAuthors(cacheKey, force, authorSortKey);
       if (requestSeqRef.current !== seq) return;
       accept(directory);
     } catch (cause) {
@@ -71,7 +72,7 @@ export function AuthorsPage({ onBack, wide }: { onBack: () => void; wide: boolea
     } finally {
       if (requestSeqRef.current === seq) setLoading(false);
     }
-  }, [accept, cacheKey, canAuthors]);
+  }, [accept, authorSortKey, cacheKey, canAuthors]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => () => { requestSeqRef.current += 1; }, []);

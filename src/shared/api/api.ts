@@ -432,8 +432,9 @@ export const api = {
     call<Paged<Post>>("api_post_category", { route, page, size, sort: sort ?? null }),
   related: (id: number) => call<{ items: VideoCard[] }>("api_related", { id }),
   following: (page = 1, size = 20) => call<Paged<VideoCard>>("api_following", { page, size }),
-  popularAuthors: (page = 1, size = 100) =>
-    call<UserDirectory>("api_popular_authors", { page, size }),
+  /** `sort` is the declared `catalog.authorSorts` default key; omitted when the source declares none. */
+  popularAuthors: (page = 1, size = 100, sort?: string) =>
+    call<UserDirectory>("api_popular_authors", { page, size, ...(sort ? { sort } : {}) }),
   user: (id: number) => call<UserProfile>("api_user", { id }),
   userStats: (id: number) => call<{ user_id: number; like_count: number; following: number; followers: number; video_count: number; post_count: number }>("api_user_stats", { id }),
   /** `sort` is the optional list sort key (`catalog.sorts`); omitted when the source declares none. */
@@ -801,7 +802,7 @@ export type SourceCatalogConfig = {
   channels?: CatalogChannel[];
   /** List sort options shown in the channel/tag/author-profile/topic sort menus; undeclared sources keep the local metric menu. */
   sorts?: CatalogSort[];
-  /** @deprecated Parsed for compatibility only; the authors directory no longer renders server sorts. */
+  /** Declaring author sorts keeps the directory in the source's returned order (default key is passed as `sort`); no sort menu is rendered. */
   authorSorts?: CatalogSort[];
 };
 
