@@ -78,6 +78,7 @@ JSON 包校验要求 `capabilities.search`、`capabilities.detail.episodes` 为 
   宿主在返回前端前一律剥离原始 `inlinePlaylists`/`playlist`/`playlistHevc`/`playlistBaseUrl`、各画质项的 `playlist`/`playlistBaseUrl` 及 `hlsKey`/`decrypt` 字段，仅在内存中绑定当前源与请求作用域（LRU 有界且随清缓存/切线/切源/代理变更清空，绝不落盘或写入日志）；
   `headers` 仅白名单放行合法 `https://` `Referer`（不含控制字符、认证信息或本机/私网主机）、单行可打印 ASCII `User-Agent`（最多 256 字节）与合法 RFC 6454 `http(s)` `Origin`（不含路径、查询串、认证信息或本机/私网主机），`Cookie`、`Authorization` 与其他任意请求头都会被宿主剥离丢弃；有效头仅缓存在短生命周期有界表中供本流 `/hls`、`/seg` 代理附带，并在切换线路、代理或视频源时清空。
   声明 `capabilities.playback.mp4` 提供 MP4 等直链时，上游建议支持标准 HTTP `Range` 请求以便拖动与分段加载；
+  声明 `capabilities.playback.danmaku: true` 时，`PlayInfo` 可额外返回可选 `danmaku`：支持 `https://` 地址字符串、`{ url, headers?, format? }` 对象（`headers` 沿用同一白名单清洗）、`{ items }` 对象或非空弹幕条目数组；
   `capabilities.playback.subtitles` 为保留字段，当前客户端暂未消费外挂字幕。
   不要把本机代理地址、凭据或内部请求写入日志。
 
