@@ -366,6 +366,20 @@ html:not([data-ios-duo-bar-edge]) .plat-ios .ios-tab-active .ios-page>.scroll-y 
 .hg-recovery-btn.is-overlay.ios-button:hover { background:rgb(255 255 255 / .2); }
 .hg-recovery-btn.is-surface.ios-button { border:1px solid var(--ios-edge); background:var(--p-s1); color:var(--p-on); box-shadow:var(--control-shadow); }
 .hg-recovery-btn.is-surface.ios-button:hover { background:var(--p-s2); }
+.hg-recovery-actions[data-variant="overlay"]:not([data-compact="true"]) { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.hg-recovery-actions[data-variant="overlay"]:not([data-compact="true"])[data-count="1"] { grid-template-columns:minmax(0,1fr); }
+.hg-recovery-actions[data-variant="overlay"]:not([data-compact="true"])[data-count="3"] > [data-recovery-wide="true"],
+.hg-recovery-actions[data-variant="overlay"]:not([data-compact="true"])[data-count="3"] > :last-child { grid-column:1 / -1; }
+.hg-recovery-actions[data-variant="overlay"]:not([data-compact="true"]) > .hg-recovery-btn.ios-button { width:100%; min-width:0; min-inline-size:0 !important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ios-option-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:8px; }
+.ios-option-grid > .ios-button { grid-column:span 6; width:100%; min-width:0; min-inline-size:0 !important; justify-content:center; }
+.ios-option-grid[data-count="1"] > .ios-button { grid-column:span 12; }
+.ios-option-grid[data-count="2"] > .ios-button { grid-column:span 6; }
+.ios-option-grid[data-count="3"] > .ios-button { grid-column:span 4; }
+.ios-option-grid[data-count="4"] > .ios-button { grid-column:span 6; }
+.ios-option-grid[data-count="5"] > .ios-button:nth-child(-n+3) { grid-column:span 4; }
+.ios-option-grid[data-count="5"] > .ios-button:nth-child(n+4) { grid-column:span 6; }
+.ios-option-grid[data-count="6"] > .ios-button { grid-column:span 4; }
 .desktop-browse-inline .ios-button:disabled { opacity:.68; }
 @media (pointer:fine) {
   .desktop-detail-chip.ios-button { min-height:32px; height:32px; padding-inline:12px; }

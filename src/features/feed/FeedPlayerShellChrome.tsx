@@ -503,18 +503,11 @@ export function FeedPlayerShellChrome({
             )}
             <PlaybackTime clock={playbackClock} duration={duration} padMinutes active={active && fs && !idle} className="mobile-fs-time flex-1 min-w-0 truncate text-[12px] font-semibold hg-ink-2 tabular-nums" />
             <div className="ml-auto flex items-center gap-2 shrink-0">
-              {kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
-                landscapeStage ? (
-                  <Button onClick={() => setPanel("episodes")} aria-label={tr("common.episodes")}
-                    className="mobile-fs-pill hg-chip shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[12.5px] font-semibold hg-ink-2 pressable">
-                    <IList size={15} /><span>{tr("common.episodes")}</span>
-                  </Button>
-                ) : (
-                  <Button onClick={() => setPanel("episodes")} aria-label={tr("common.episodes")} title={tr("common.episodes")}
-                    className="mobile-fs-btn mobile-fs-ep-icon hg-chip shrink-0 rounded-full flex items-center justify-center pressable">
-                    <IList size={17} />
-                  </Button>
-                )
+              {landscapeStage && kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
+                <Button onClick={() => setPanel("episodes")} aria-label={tr("common.episodes")}
+                  className="mobile-fs-pill hg-chip shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[12.5px] font-semibold hg-ink-2 pressable">
+                  <IList size={15} /><span>{tr("common.episodes")}</span>
+                </Button>
               )}
               {landscapeStage && quickLines.canShow && !playbackDisabled && (
                 <Button
@@ -536,17 +529,6 @@ export function FeedPlayerShellChrome({
                   <span>{tr("network.line")}</span>
                 </Button>
               )}
-              {danmaku && kind === "video" && !playbackDisabled && (
-                <Button
-                  type="button"
-                  aria-label={tr("danmaku.title")}
-                  aria-pressed={danmaku.enabled}
-                  onClick={() => { triggerHaptic("tap"); setDanmakuOpen(true); }}
-                  className={`mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable${danmaku.enabled ? " text-white" : " opacity-75"}`}
-                >
-                  <IDanmaku size={16} />
-                </Button>
-              )}
               {!isHidden("rate") && <Button
                 aria-label={tr("feed.switchSpeedCurrentX", effRate)}
                 onClick={() => {
@@ -558,8 +540,25 @@ export function FeedPlayerShellChrome({
                 className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 <IBoltF size={12} />{effRate}x
               </Button>}
+              {!landscapeStage && kind === "video" && capabilities.detail.episodes && episodes.length > 1 && !isHidden("episodePicker") && (
+                <Button onClick={() => setPanel("episodes")} aria-label={tr("common.episodes")} title={tr("common.episodes")}
+                  className="mobile-fs-btn mobile-fs-ep-icon hg-chip shrink-0 rounded-full flex items-center justify-center pressable">
+                  <IList size={17} />
+                </Button>
+              )}
+              {danmaku && kind === "video" && !playbackDisabled && (
+                <Button
+                  type="button"
+                  aria-label={tr("danmaku.title")}
+                  aria-pressed={danmaku.enabled}
+                  onClick={() => { triggerHaptic("tap"); setDanmakuOpen(true); }}
+                  className={`mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable${danmaku.enabled ? " is-on" : " opacity-75"}`}
+                >
+                  <IDanmaku size={16} />
+                </Button>
+              )}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
-                className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
+                className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 rounded-full flex items-center justify-center pressable">
                 <ICompress size={17} />
               </Button>}
             </div>

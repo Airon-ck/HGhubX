@@ -193,3 +193,161 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 6px;
 }
+
+.hg-dm-group.ios-surface {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--ios-edge, rgba(255, 255, 255, 0.1));
+  background: var(--p-surface, rgba(255, 255, 255, 0.04));
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.hg-dm-group > .hg-dm-row {
+  padding: 10px 12px;
+}
+
+.hg-dm-group > .hg-dm-row + .hg-dm-row {
+  border-top: 1px solid var(--ios-edge, rgba(255, 255, 255, 0.1));
+}
+
+.hg-dm-row-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.hg-dm-section-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.hg-dm-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--ios-edge, rgba(255, 255, 255, 0.1));
+}
+
+.hg-dm-action-grid[data-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.hg-dm-action-btn.ios-button {
+  width: 100%;
+  min-width: 0;
+  min-inline-size: 0 !important;
+  min-height: 36px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.hg-dm-offset-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hg-dm-offset-btn.ios-button {
+  width: 100%;
+  min-width: 0;
+  min-inline-size: 0 !important;
+  min-height: 36px;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.hg-dm-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ios-edge, rgba(255, 255, 255, 0.1));
+}
+
+.hg-dm-card-btn.ios-button {
+  min-width: 0;
+  min-inline-size: 0 !important;
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.hg-dm-icon-act.ios-button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-inline-size: 34px !important;
+  min-height: 34px;
+  min-block-size: 34px !important;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (pointer: coarse) {
+  .hg-dm-footer > .ios-button {
+    flex: 1 1 0%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .hg-dm-card-btn.ios-button {
+    min-height: 38px;
+    min-block-size: 38px !important;
+  }
+
+  .hg-dm-icon-act.ios-button {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-inline-size: 38px !important;
+    min-height: 38px;
+    min-block-size: 38px !important;
+  }
+
+  .hg-dm-action-btn.ios-button,
+  .hg-dm-offset-btn.ios-button {
+    min-height: 38px;
+    min-block-size: 38px !important;
+  }
+}
+
+.fs-landscape .hg-dm-group > .hg-dm-row {
+  padding: 7px 12px;
+}
+
+.fs-landscape .hg-dm-row-stack {
+  padding: 8px 12px;
+  gap: 6px;
+}
+
+@media (max-height: 560px) {
+  .hg-dm-group > .hg-dm-row {
+    padding: 7px 12px;
+  }
+
+  .hg-dm-row-stack {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+}

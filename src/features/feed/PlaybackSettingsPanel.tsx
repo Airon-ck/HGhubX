@@ -81,58 +81,12 @@ export function PlaybackSettingsPanel({
   onOpenHandoff, danmakuOn = false, onOpenDanmaku, onClose,
 }: PlaybackSettingsPanelProps) {
   const tiles: QuickTile[] = [];
-  if (hasMedia && onToggleMuted) {
+  if (canEpisodes && onOpenEpisodes) {
     tiles.push({
-      id: "mute",
-      label: muted ? tr("feed.unmute") : tr("common.mute"),
-      icon: muted ? <IVolMute size={18} /> : <IVol size={18} />,
-      active: muted,
-      toggle: true,
-      disabled: playbackDisabled,
-      onClick: onToggleMuted,
-    });
-  }
-  if (hasMedia && !playbackDisabled && onLock) {
-    tiles.push({
-      id: "lockControls",
-      label: tr("feed.lockScreen"),
-      icon: <ILockF size={18} />,
-      onClick: onLock,
-    });
-  }
-  if (onFav) {
-    tiles.push({
-      id: "favorite",
-      label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"),
-      icon: collected ? <IStarF size={18} /> : <IStar size={18} />,
-      active: collected,
-      tone: "gold",
-      toggle: true,
-      disabled: collectPending,
-      busy: collectPending,
-      onClick: () => { void onFav(); },
-    });
-  }
-  if (onLike) {
-    tiles.push({
-      id: "like",
-      label: liked ? tr("feed.liked") : tr("common.likes"),
-      ariaLabel: tr("common.likes"),
-      icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />,
-      active: liked,
-      tone: "like",
-      toggle: true,
-      disabled: likePending,
-      busy: likePending,
-      onClick: () => { void onLike(); },
-    });
-  }
-  if (canComments && onOpenComments) {
-    tiles.push({
-      id: "comments",
-      label: tr("common.comments"),
-      icon: <IComment size={18} />,
-      onClick: onOpenComments,
+      id: "episodePicker",
+      label: tr("common.episodes"),
+      icon: <IList size={18} />,
+      onClick: onOpenEpisodes,
     });
   }
   if (canSwipeEpisode && onToggleSwipe) {
@@ -147,12 +101,23 @@ export function PlaybackSettingsPanel({
       onClick: onToggleSwipe,
     });
   }
-  if (canEpisodes && onOpenEpisodes) {
+  if (hasMedia && !playbackDisabled && onReplay) {
     tiles.push({
-      id: "episodePicker",
-      label: tr("common.episodes"),
-      icon: <IList size={18} />,
-      onClick: onOpenEpisodes,
+      id: "replay",
+      label: tr("feed.replayEpisode"),
+      icon: <IRefresh size={18} />,
+      onClick: onReplay,
+    });
+  }
+  if (hasMedia && onToggleMuted) {
+    tiles.push({
+      id: "mute",
+      label: muted ? tr("feed.unmute") : tr("common.mute"),
+      icon: muted ? <IVolMute size={18} /> : <IVol size={18} />,
+      active: muted,
+      toggle: true,
+      disabled: playbackDisabled,
+      onClick: onToggleMuted,
     });
   }
   if (canLines && onOpenLines) {
@@ -173,14 +138,6 @@ export function PlaybackSettingsPanel({
       onClick: onOpenDanmaku,
     });
   }
-  if (hasMedia && !playbackDisabled && onReplay) {
-    tiles.push({
-      id: "replay",
-      label: tr("feed.replayEpisode"),
-      icon: <IRefresh size={18} />,
-      onClick: onReplay,
-    });
-  }
   if (hasMedia && !playbackDisabled && onEnterPip) {
     tiles.push({
       id: "pip",
@@ -189,12 +146,55 @@ export function PlaybackSettingsPanel({
       onClick: onEnterPip,
     });
   }
+  if (hasMedia && !playbackDisabled && onLock) {
+    tiles.push({
+      id: "lockControls",
+      label: tr("feed.lockScreen"),
+      icon: <ILockF size={18} />,
+      onClick: onLock,
+    });
+  }
   if (fullscreenHidden && hasMedia && !playbackDisabled && onToggleFullscreen) {
     tiles.push({
       id: "fullscreen",
       label: fs ? tr("feed.exitFullscreen") : tr("common.fullscreen"),
       icon: fs ? <ICompress size={18} /> : <IExpand size={18} />,
       onClick: onToggleFullscreen,
+    });
+  }
+  if (onLike) {
+    tiles.push({
+      id: "like",
+      label: liked ? tr("feed.liked") : tr("common.likes"),
+      ariaLabel: tr("common.likes"),
+      icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />,
+      active: liked,
+      tone: "like",
+      toggle: true,
+      disabled: likePending,
+      busy: likePending,
+      onClick: () => { void onLike(); },
+    });
+  }
+  if (onFav) {
+    tiles.push({
+      id: "favorite",
+      label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"),
+      icon: collected ? <IStarF size={18} /> : <IStar size={18} />,
+      active: collected,
+      tone: "gold",
+      toggle: true,
+      disabled: collectPending,
+      busy: collectPending,
+      onClick: () => { void onFav(); },
+    });
+  }
+  if (canComments && onOpenComments) {
+    tiles.push({
+      id: "comments",
+      label: tr("common.comments"),
+      icon: <IComment size={18} />,
+      onClick: onOpenComments,
     });
   }
 

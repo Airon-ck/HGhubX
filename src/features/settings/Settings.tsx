@@ -101,7 +101,7 @@ function SettingsOptionPicker({
 }) {
   if (isMobile) {
     return (
-      <div role="group" aria-label={ariaLabel} className="w-full flex flex-wrap gap-2">
+      <div role="group" aria-label={ariaLabel} className="ios-option-grid w-full" data-count={options.length}>
         {options.map((opt) => (
           <Button
             key={opt.key}
@@ -109,7 +109,7 @@ function SettingsOptionPicker({
             disabled={opt.disabled}
             aria-pressed={opt.active}
             onClick={opt.onSelect}
-            className="ios-filter-pill is-toolbar-action min-h-11 px-3.5 text-[13px] whitespace-nowrap"
+            className="ios-filter-pill is-toolbar-action w-full justify-center min-w-0 min-h-11 px-2.5 text-[13px] whitespace-nowrap"
           >
             {opt.label}
           </Button>

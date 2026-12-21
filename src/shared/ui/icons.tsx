@@ -186,3 +186,9 @@ export const ITrash = S(
     <path d="M10 11v6M14 11v6" />
   </>,
 );
+export const IClipboard = S(
+  <>
+    <rect x="8.5" y="3" width="7" height="3.5" rx="1.2" />
+    <path d="M8.5 5H6.5A2 2 0 0 0 4.5 7v12a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+  </>,
+);

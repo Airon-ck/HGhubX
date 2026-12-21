@@ -466,14 +466,18 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           )}
         </div>
         {scopeOptions.length > 1 && (
-          <div role="group" aria-label={tr("search.searchScope")} className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div role="group" aria-label={tr("search.searchScope")} className="mt-2.5 flex items-center gap-1.5 scroll-x pb-0.5">
             {scopeOptions.map((opt) => (
               <Button
                 key={opt.value}
                 type="button"
                 aria-pressed={effectiveSearchScope === opt.value}
                 onClick={() => selectSearchScope(opt.value)}
-                className="ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                className={
+                  isMobile
+                    ? "ios-filter-pill is-toolbar-action min-h-9 px-3.5 text-[12.5px] shrink-0 whitespace-nowrap"
+                    : "ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                }
               >
                 {opt.label}
               </Button>
@@ -556,12 +560,16 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                     : tr("search.crossSourceSummary", crossCount, crossSearch.state.statuses.length)}
                 </div>
                 {crossSearch.state.statuses.length > 0 && (
-                  <div role="group" aria-label={tr("account.filterBySource")} className="mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <div role="group" aria-label={tr("account.filterBySource")} className="mb-3 flex items-center gap-1.5 scroll-x pb-0.5">
                     <Button
                       type="button"
                       aria-pressed={resultSourceFilter === "all"}
                       onClick={() => setResultSourceFilter("all")}
-                      className="ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                      className={
+                        isMobile
+                          ? "ios-filter-pill is-toolbar-action min-h-9 px-3.5 text-[12.5px] shrink-0 whitespace-nowrap"
+                          : "ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                      }
                     >
                       {tr("account.allSourcesWithCount", tab === "post" ? crossSearch.state.posts.length : crossSearch.state.videos.length)}
                     </Button>
@@ -574,7 +582,11 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                           if (st.status === "error") crossSearch.retrySource(st.sourceId);
                           else setResultSourceFilter((prev) => (prev === st.sourceId ? "all" : st.sourceId));
                         }}
-                        className="ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                        className={
+                          isMobile
+                            ? "ios-filter-pill is-toolbar-action min-h-9 px-3.5 text-[12.5px] shrink-0 whitespace-nowrap"
+                            : "ios-filter-pill !min-h-8 !px-3 !py-1 !text-[12px] shrink-0 whitespace-nowrap"
+                        }
                       >
                         {st.status === "loading"
                           ? `${st.sourceName} · …`

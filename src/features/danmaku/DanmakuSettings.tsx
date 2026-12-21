@@ -5,7 +5,7 @@ import type { DanmakuServer } from "../../shared/api/types";
 import { tr } from "../../shared/i18n";
 import { Button, Input, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IClose, IDanmaku, IPlus, IRefresh, ITrash } from "../../shared/ui/icons";
+import { IChevronDown, IChevronUp, IChevR, IClose, IDanmaku, IPlus, IRefresh, ISettings, ITrash } from "../../shared/ui/icons";
 import { ConfirmDialog, DialogHeader, Modal, Sheet, Toggle } from "../../shared/ui/ui";
 import {
   addDanmakuServer,
@@ -261,52 +261,68 @@ export function DanmakuStyleControls() {
       </div>
       <div className="hg-dm-field">
         <label>{tr("danmaku.maxDensity")}</label>
-        <div className="flex flex-wrap gap-2" role="group" aria-label={tr("danmaku.maxDensity")}>
-          {DENSITY_OPTIONS.map((d) => (
-            <Button
-              key={d}
-              type="button"
-              aria-pressed={cfg.maxOnScreen === d}
-              onClick={() => updateDanmakuConfig({ maxOnScreen: d })}
-              className="ios-filter-pill is-toolbar-action min-h-9 px-3 text-[12.5px]"
-            >
-              {d === 0 ? tr("danmaku.unlimited") : String(d)}
-            </Button>
-          ))}
+        {isMobile ? (
+          <div className="ios-option-grid w-full" data-count={DENSITY_OPTIONS.length} role="group" aria-label={tr("danmaku.maxDensity")}>
+            {DENSITY_OPTIONS.map((d) => (
+              <Button
+                key={d}
+                type="button"
+                aria-pressed={cfg.maxOnScreen === d}
+                onClick={() => updateDanmakuConfig({ maxOnScreen: d })}
+                className="ios-filter-pill is-toolbar-action min-h-10 px-2 text-[12.5px] whitespace-nowrap"
+              >
+                {d === 0 ? tr("danmaku.unlimited") : String(d)}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <SegmentedControl
+            className="w-full"
+            aria-label={tr("danmaku.maxDensity")}
+            activeIndex={Math.max(0, DENSITY_OPTIONS.indexOf(cfg.maxOnScreen))}
+          >
+            {DENSITY_OPTIONS.map((d) => (
+              <Button key={d} type="button" aria-pressed={cfg.maxOnScreen === d} onClick={() => updateDanmakuConfig({ maxOnScreen: d })}>
+                {d === 0 ? tr("danmaku.unlimited") : String(d)}
+              </Button>
+            ))}
+          </SegmentedControl>
+        )}
+      </div>
+      <Surface className="hg-dm-group">
+        <div className="hg-dm-row">
+          <span className="text-[13.5px] text-on">{tr("danmaku.mergeDuplicates")}</span>
+          <Toggle desktop on={cfg.mergeDuplicates} onChange={(v) => updateDanmakuConfig({ mergeDuplicates: v })} label={tr("danmaku.mergeDuplicates")} />
         </div>
-      </div>
-      <div className="hg-dm-row">
-        <span className="text-[13.5px] text-on">{tr("danmaku.mergeDuplicates")}</span>
-        <Toggle desktop on={cfg.mergeDuplicates} onChange={(v) => updateDanmakuConfig({ mergeDuplicates: v })} label={tr("danmaku.mergeDuplicates")} />
-      </div>
-      <div className="hg-dm-row">
-        <span className="text-[13.5px] text-on">{tr("danmaku.blockTop")}</span>
-        <Toggle desktop on={cfg.blockTop} onChange={(v) => updateDanmakuConfig({ blockTop: v })} label={tr("danmaku.blockTop")} />
-      </div>
-      <div className="hg-dm-row">
-        <span className="text-[13.5px] text-on">{tr("danmaku.blockBottom")}</span>
-        <Toggle desktop on={cfg.blockBottom} onChange={(v) => updateDanmakuConfig({ blockBottom: v })} label={tr("danmaku.blockBottom")} />
-      </div>
-      <div className="hg-dm-row">
-        <span className="text-[13.5px] text-on">{tr("danmaku.blockScroll")}</span>
-        <Toggle desktop on={cfg.blockScroll} onChange={(v) => updateDanmakuConfig({ blockScroll: v })} label={tr("danmaku.blockScroll")} />
-      </div>
-      <div className="hg-dm-row">
-        <span className="text-[13.5px] text-on">{tr("danmaku.blockColor")}</span>
-        <Toggle desktop on={cfg.blockColor} onChange={(v) => updateDanmakuConfig({ blockColor: v })} label={tr("danmaku.blockColor")} />
-      </div>
+        <div className="hg-dm-row">
+          <span className="text-[13.5px] text-on">{tr("danmaku.blockTop")}</span>
+          <Toggle desktop on={cfg.blockTop} onChange={(v) => updateDanmakuConfig({ blockTop: v })} label={tr("danmaku.blockTop")} />
+        </div>
+        <div className="hg-dm-row">
+          <span className="text-[13.5px] text-on">{tr("danmaku.blockBottom")}</span>
+          <Toggle desktop on={cfg.blockBottom} onChange={(v) => updateDanmakuConfig({ blockBottom: v })} label={tr("danmaku.blockBottom")} />
+        </div>
+        <div className="hg-dm-row">
+          <span className="text-[13.5px] text-on">{tr("danmaku.blockScroll")}</span>
+          <Toggle desktop on={cfg.blockScroll} onChange={(v) => updateDanmakuConfig({ blockScroll: v })} label={tr("danmaku.blockScroll")} />
+        </div>
+        <div className="hg-dm-row">
+          <span className="text-[13.5px] text-on">{tr("danmaku.blockColor")}</span>
+          <Toggle desktop on={cfg.blockColor} onChange={(v) => updateDanmakuConfig({ blockColor: v })} label={tr("danmaku.blockColor")} />
+        </div>
+      </Surface>
       <div className="hg-dm-field">
         <label htmlFor="hg-dm-kw">{tr("danmaku.blockedKeywords")}</label>
-        <div className="flex gap-2">
+        <div className="flex items-stretch gap-2">
           <Input
             id="hg-dm-kw"
-            className="flex-1"
+            className={`flex-1 min-w-0 ${isMobile ? "min-h-11 text-[16px]" : "min-h-10"}`}
             value={kwInput}
             onChange={(e) => setKwInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addKeyword(); } }}
             placeholder={tr("danmaku.blockedKeywordsPlaceholder")}
           />
-          <Button type="button" variant="secondary" onClick={addKeyword}>{tr("common.add")}</Button>
+          <Button type="button" variant="secondary" className={isMobile ? "min-h-11 px-4 shrink-0" : "min-h-10 px-4 shrink-0"} onClick={addKeyword}>{tr("common.add")}</Button>
         </div>
         {cfg.blockedKeywords.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -362,30 +378,36 @@ export function DanmakuServerManagerModal({ open, onClose }: { open: boolean; on
       <DialogHeader
         title={tr("danmaku.serversTitle")}
         onClose={onClose}
-        actions={
-          <Button type="button" variant="primary" onClick={() => setEditing(null)}>
-            <IPlus size={14} />
-            <span>{tr("danmaku.addServer")}</span>
-          </Button>
-        }
       />
       <div className="hg-dm-scroll">
-      <div className="hg-dm-row">
-        <div className="flex-1 min-w-0">
-          <div className="text-[13.5px] text-on">{tr("danmaku.autoMatchMode")}</div>
-          <div className="text-[12px] text-mut">{tr("danmaku.autoMatchModeDesc")}</div>
+      <Surface className="hg-dm-group">
+        <div className="hg-dm-row-stack">
+          <div className="flex-1 min-w-0">
+            <div className="text-[13.5px] text-on">{tr("danmaku.autoMatchMode")}</div>
+            <div className="text-[12px] text-mut">{tr("danmaku.autoMatchModeDesc")}</div>
+          </div>
+          <SegmentedControl
+            className="w-full"
+            aria-label={tr("danmaku.autoMatchMode")}
+            activeIndex={cfg.autoMatchMode === "all" ? 1 : 0}
+          >
+            <Button type="button" aria-pressed={cfg.autoMatchMode === "selected"} onClick={() => updateDanmakuConfig({ autoMatchMode: "selected" })}>
+              {tr("danmaku.autoMatchSelected")}
+            </Button>
+            <Button type="button" aria-pressed={cfg.autoMatchMode === "all"} onClick={() => updateDanmakuConfig({ autoMatchMode: "all" })}>
+              {tr("danmaku.autoMatchAll")}
+            </Button>
+          </SegmentedControl>
         </div>
-        <SegmentedControl
-          aria-label={tr("danmaku.autoMatchMode")}
-          activeIndex={cfg.autoMatchMode === "all" ? 1 : 0}
-        >
-          <Button type="button" aria-pressed={cfg.autoMatchMode === "selected"} onClick={() => updateDanmakuConfig({ autoMatchMode: "selected" })}>
-            {tr("danmaku.autoMatchSelected")}
-          </Button>
-          <Button type="button" aria-pressed={cfg.autoMatchMode === "all"} onClick={() => updateDanmakuConfig({ autoMatchMode: "all" })}>
-            {tr("danmaku.autoMatchAll")}
-          </Button>
-        </SegmentedControl>
+      </Surface>
+      <div className="hg-dm-section-head">
+        <span className="text-[13px] font-medium text-on">
+          {tr("danmaku.serversTitle")}{cfg.servers.length > 0 ? ` (${cfg.servers.length})` : ""}
+        </span>
+        <Button type="button" variant="primary" className="min-h-9 px-3.5 text-[12.5px] inline-flex items-center gap-1.5" onClick={() => setEditing(null)}>
+          <IPlus size={14} />
+          <span>{tr("danmaku.addServer")}</span>
+        </Button>
       </div>
       {cfg.servers.length === 0 ? (
         <Surface className="p-4 text-center text-[13px] text-mut">
@@ -415,24 +437,60 @@ export function DanmakuServerManagerModal({ open, onClose }: { open: boolean; on
                 {trs && (
                   <div className={`text-[12px] ${trs.ok ? "text-ok" : "text-err"}`}>{trs.text}</div>
                 )}
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
-                    <Button type="button" variant="secondary" disabled={idx === 0} onClick={() => moveDanmakuServer(srv.id, -1)}>
-                      ↑
-                    </Button>
-                    <Button type="button" variant="secondary" disabled={idx === cfg.servers.length - 1} onClick={() => moveDanmakuServer(srv.id, 1)}>
-                      ↓
-                    </Button>
-                    <Button type="button" variant="secondary" disabled={testingId === srv.id} onClick={() => void runTest(srv)}>
+                <div className="hg-dm-card-actions">
+                  {cfg.servers.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="hg-dm-icon-act"
+                        aria-label={tr("danmaku.moveUp")}
+                        title={tr("danmaku.moveUp")}
+                        disabled={idx === 0}
+                        onClick={() => moveDanmakuServer(srv.id, -1)}
+                      >
+                        <IChevronUp size={15} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="hg-dm-icon-act"
+                        aria-label={tr("danmaku.moveDown")}
+                        title={tr("danmaku.moveDown")}
+                        disabled={idx === cfg.servers.length - 1}
+                        onClick={() => moveDanmakuServer(srv.id, 1)}
+                      >
+                        <IChevronDown size={15} />
+                      </Button>
+                    </div>
+                  )}
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="hg-dm-card-btn"
+                      disabled={testingId === srv.id}
+                      onClick={() => void runTest(srv)}
+                    >
                       {testingId === srv.id ? <Loader className="w-3.5 h-3.5 spinner" /> : tr("danmaku.testConnection")}
                     </Button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button type="button" variant="secondary" onClick={() => setEditing(srv)}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="hg-dm-card-btn"
+                      onClick={() => setEditing(srv)}
+                    >
                       {tr("common.edit")}
                     </Button>
-                    <Button type="button" variant="danger" aria-label={tr("common.delete")} onClick={() => setDeleting(srv)}>
-                      <ITrash size={14} />
+                    <Button
+                      type="button"
+                      variant="danger"
+                      className="hg-dm-icon-act"
+                      aria-label={tr("common.delete")}
+                      title={tr("common.delete")}
+                      onClick={() => setDeleting(srv)}
+                    >
+                      <ITrash size={15} />
                     </Button>
                   </div>
                 </div>
@@ -493,24 +551,26 @@ export default function DanmakuSettings() {
         <span className="ios-setting-icon"><IDanmaku size={16} /></span>
         <div className="flex-1 min-w-0">
           <div className="text-[14px] text-on">{tr("danmaku.title")}</div>
+        </div>
+        <Toggle
+          desktop
+          on={cfg.enabled}
+          onChange={(on) => updateDanmakuConfig({ enabled: on })}
+          label={tr("danmaku.title")}
+        />
+      </div>
+      <Button type="button" onClick={() => setManagerOpen(true)} className="ios-settings-row text-left pressable">
+        <span className="ios-setting-icon"><ISettings size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("danmaku.manageServers")}</div>
           <div className="text-[12px] text-mut">
             {cfg.servers.length > 0
               ? tr("danmaku.settingsSummary", enabledCount, cfg.servers.length)
               : tr("danmaku.noServersShort")}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" onClick={() => setManagerOpen(true)}>
-            {tr("danmaku.manage")}
-          </Button>
-          <Toggle
-            desktop
-            on={cfg.enabled}
-            onChange={(on) => updateDanmakuConfig({ enabled: on })}
-            label={tr("danmaku.title")}
-          />
-        </div>
-      </div>
+        <IChevR size={15} className="text-mut" />
+      </Button>
       {managerOpen && <DanmakuServerManagerModal open={managerOpen} onClose={() => setManagerOpen(false)} />}
     </>
   );

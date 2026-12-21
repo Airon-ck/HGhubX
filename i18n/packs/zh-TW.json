@@ -462,6 +462,8 @@
     "danmaku.manageServers": "管理伺服器",
     "danmaku.maxDensity": "同畫面限",
     "danmaku.mergeDuplicates": "合併重複彈幕",
+    "danmaku.moveDown": "下移",
+    "danmaku.moveUp": "上移",
     "danmaku.noServersHint": "尚未新增彈幕伺服器，新增相容彈彈play v2 介面的位址即可使用",
     "danmaku.noServersShort": "未設定彈幕伺服器",
     "danmaku.offsetReset": "歸零",

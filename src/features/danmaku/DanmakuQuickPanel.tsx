@@ -129,23 +129,25 @@ export function DanmakuQuickPanel({
 
       {tab === "control" && (
         <div className="flex flex-col gap-3">
-          <div className="hg-dm-row">
-            <span className="text-[14px] text-on">{tr("danmaku.showDanmaku")}</span>
-            <Toggle desktop on={controller.enabled} onChange={controller.setVisible} label={tr("danmaku.showDanmaku")} />
-          </div>
-          <div className="hg-dm-row">
-            <div className="flex-1 min-w-0">
-              <div className="text-[13.5px] text-on">{tr("danmaku.autoLoadThisSource")}</div>
-              <div className="text-[12px] text-mut">{tr("danmaku.autoLoadThisSourceDesc")}</div>
+          <Surface className="hg-dm-group">
+            <div className="hg-dm-row">
+              <span className="text-[14px] text-on">{tr("danmaku.showDanmaku")}</span>
+              <Toggle desktop on={controller.enabled} onChange={controller.setVisible} label={tr("danmaku.showDanmaku")} />
             </div>
-            <Toggle
-              desktop
-              on={controller.autoLoadThisSource}
-              onChange={controller.toggleAutoLoadThisSource}
-              label={tr("danmaku.autoLoadThisSource")}
-            />
-          </div>
-          <Surface className="p-3 flex flex-col gap-1.5">
+            <div className="hg-dm-row">
+              <div className="flex-1 min-w-0">
+                <div className="text-[13.5px] text-on">{tr("danmaku.autoLoadThisSource")}</div>
+                <div className="text-[12px] text-mut">{tr("danmaku.autoLoadThisSourceDesc")}</div>
+              </div>
+              <Toggle
+                desktop
+                on={controller.autoLoadThisSource}
+                onChange={controller.toggleAutoLoadThisSource}
+                label={tr("danmaku.autoLoadThisSource")}
+              />
+            </div>
+          </Surface>
+          <Surface className="p-3 flex flex-col gap-2">
             <div className="text-[12.5px] text-mut">{statusText}</div>
             {controller.matchedTitle && (
               <div className="text-[13px] text-on truncate">
@@ -153,18 +155,18 @@ export function DanmakuQuickPanel({
                 {controller.matchedEpisode ? ` · ${controller.matchedEpisode}` : ""}
               </div>
             )}
-            <div className="flex items-center gap-2 pt-1 flex-wrap">
-              <Button type="button" variant="secondary" onClick={() => controller.reload(true)}>
+            <div className="hg-dm-action-grid" data-count={controller.matchedAnimeId ? 3 : 2}>
+              <Button type="button" variant="secondary" className="hg-dm-action-btn" onClick={() => controller.reload(true)}>
                 <IRefresh size={14} />
-                <span>{tr("danmaku.reload")}</span>
+                <span className="truncate">{tr("danmaku.reload")}</span>
               </Button>
               {controller.matchedAnimeId && (
-                <Button type="button" variant="secondary" onClick={controller.clearBinding}>
-                  {tr("danmaku.clearBinding")}
+                <Button type="button" variant="secondary" className="hg-dm-action-btn" onClick={controller.clearBinding}>
+                  <span className="truncate">{tr("danmaku.clearBinding")}</span>
                 </Button>
               )}
-              <Button type="button" variant="secondary" onClick={() => setManagerOpen(true)}>
-                {tr("danmaku.manageServers")}
+              <Button type="button" variant="secondary" className="hg-dm-action-btn" onClick={() => setManagerOpen(true)}>
+                <span className="truncate">{tr("danmaku.manageServers")}</span>
               </Button>
             </div>
           </Surface>
@@ -175,12 +177,14 @@ export function DanmakuQuickPanel({
                 {controller.offsetSec > 0 ? `+${controller.offsetSec}s` : `${controller.offsetSec}s`}
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="hg-dm-offset-grid">
               {[-5, -0.5, 0, 0.5, 5].map((step) => (
                 <Button
                   key={step}
                   type="button"
                   variant="secondary"
+                  disabled={step === 0 && controller.offsetSec === 0}
+                  className="hg-dm-offset-btn"
                   onClick={() => controller.setOffsetSec(step === 0 ? 0 : controller.offsetSec + step)}
                 >
                   {step === 0 ? tr("danmaku.offsetReset") : step > 0 ? `+${step}s` : `${step}s`}
@@ -203,29 +207,29 @@ export function DanmakuQuickPanel({
           ) : (
             <>
               {enabledServers.length > 1 && (
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label={tr("danmaku.serversTitle")}>
+                <div className="flex items-center gap-1.5 scroll-x pb-0.5" role="group" aria-label={tr("danmaku.serversTitle")}>
                   {enabledServers.map((s) => (
                     <Button
                       key={s.id}
                       type="button"
                       aria-pressed={activeServer.id === s.id}
                       onClick={() => setServerId(s.id)}
-                      className="ios-filter-pill is-toolbar-action min-h-9 px-3 text-[12.5px]"
+                      className="ios-filter-pill is-toolbar-action min-h-9 px-3 text-[12.5px] shrink-0 whitespace-nowrap"
                     >
                       {s.name}
                     </Button>
                   ))}
                 </div>
               )}
-              <div className="flex gap-2">
+              <div className="flex items-stretch gap-2">
                 <Input
-                  className="flex-1"
+                  className={`flex-1 min-w-0 ${isMobile ? "min-h-11 text-[16px]" : "min-h-10"}`}
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
                   placeholder={tr("danmaku.searchPlaceholder")}
                 />
-                <Button type="button" variant="primary" disabled={searching} onClick={() => void runSearch()}>
+                <Button type="button" variant="primary" className={`shrink-0 inline-flex items-center gap-1.5 ${isMobile ? "min-h-11 px-4" : "min-h-10 px-4"}`} disabled={searching} onClick={() => void runSearch()}>
                   {searching ? <Loader className="w-4 h-4 spinner" /> : <ISearch size={14} />}
                   <span>{tr("common.search")}</span>
                 </Button>

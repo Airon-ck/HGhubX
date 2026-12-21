@@ -2187,7 +2187,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       value={favSourceFilter}
       groups={[{ options: favSourceOptions }]}
       onChange={(next) => { setFavSourceFilter(next); setSelectedFavKeys([]); setFailedIds([]); }}
-      className="shrink-0"
+      className={compactDesktop ? "shrink-0 max-w-[180px]" : "shrink-0"}
     />
   ) : null;
   const filterPortalHost = !isMobile && filterMenuOpen
@@ -2679,28 +2679,31 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           <>
             {segmentedTabs}
 
-            {tab === "fav" && !favoriteStateUnknown && (showFavKindBar || favSourceSelect || !isMobile) && (
-              <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-x-2 gap-y-2">
-                {showFavKindBar && favKindPills}
-                {favSourceSelect}
-                <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+            {tab === "fav" && !favoriteStateUnknown && (showFavKindBar || !isMobile) && (
+              <div className="mt-2.5 shrink-0 flex items-center justify-between gap-2">
+                {showFavKindBar ? favKindPills : <div />}
+                <div className="flex items-center justify-end gap-1.5 shrink-0">
                   {showFavKindBar && filterControl}
                   {desktopRefreshButton}
                   {showFavKindBar && hasActiveFavItems && manageButton}
                 </div>
               </div>
             )}
-            {tab === "fav" && !favoriteStateUnknown && hasActiveFavItems && (
-              <div className="mt-2.5 shrink-0">
-                <LocalSearchInput
-                  ref={localSearchRef}
-                  value={localQuery}
-                  onChange={setLocalQuery}
-                  placeholder={tr("account.filterLoadedItemsPending")}
-                  ariaLabel={tr("account.filterLoadedItems")}
-                  clearLabel={tr("common.clearFilter")}
-                  data-library-search=""
-                />
+            {tab === "fav" && !favoriteStateUnknown && (hasActiveFavItems || favSourceSelect) && (
+              <div className="mt-2.5 shrink-0 flex items-center gap-2">
+                {favSourceSelect}
+                {hasActiveFavItems && (
+                  <LocalSearchInput
+                    ref={localSearchRef}
+                    value={localQuery}
+                    onChange={setLocalQuery}
+                    placeholder={tr("account.filterLoadedItemsPending")}
+                    ariaLabel={tr("account.filterLoadedItems")}
+                    clearLabel={tr("common.clearFilter")}
+                    className={favSourceSelect ? "flex-1 min-w-0" : undefined}
+                    data-library-search=""
+                  />
+                )}
               </div>
             )}
             {tab === "history" && history.length > 0 && (
@@ -2970,7 +2973,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <div className="mt-4 flex flex-wrap gap-2.5">
               <Button variant="secondary" disabled={removingBlocked} onClick={() => setBlockedPrompt(null)} className="flex-1">{tr("common.close")}</Button>
               {blockedPrompt.switchableCloud && blockedPrompt.sourceId && blockedPrompt.sourceName && (
-                <Button variant="primary" disabled={removingBlocked} onClick={() => {
+                <Button variant="secondary" disabled={removingBlocked} onClick={() => {
                   const sid = blockedPrompt.sourceId!;
                   const sname = blockedPrompt.sourceName!;
                   setRemovingBlocked(true);

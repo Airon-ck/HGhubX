@@ -462,6 +462,8 @@
     "danmaku.manageServers": "Manage servers",
     "danmaku.maxDensity": "On-screen limit",
     "danmaku.mergeDuplicates": "Merge duplicate comments",
+    "danmaku.moveDown": "Move down",
+    "danmaku.moveUp": "Move up",
     "danmaku.noServersHint": "No danmaku servers yet. Add a compatible server URL to get started.",
     "danmaku.noServersShort": "No danmaku servers configured",
     "danmaku.offsetReset": "Reset",
