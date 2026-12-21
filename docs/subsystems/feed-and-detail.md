@@ -217,7 +217,7 @@ Feed 负责列表播放页的条目位置、详情/帖子读取、标签门、�
 - Android TV 浏览、详情与搜索界面契约：[`src/tv/HomePage.tsx`](../../src/tv/HomePage.tsx) 在片架上方渲染随聚焦卡片更新的 `.tv-spotlight` 焦点展示区，确保首行片架完整落于 720p/1080p/4K 首屏内；[`src/tv/LibraryCard.tsx`](../../src/tv/LibraryCard.tsx) 与 [`src/tv/ui.tsx`](../../src/tv/ui.tsx) 展示观看进度条（`.tv-card-progress`）与续播位置，[`src/tv/LibraryPage.tsx`](../../src/tv/LibraryPage.tsx) 空态提供「去首页看看」引导入口；[`src/tv/SearchPage.tsx`](../../src/tv/SearchPage.tsx) 在目录同步完成后隐藏同步徽章，仅在同步中或失败时展示进度/错误与「重试同步」；[`src/tv/DetailPage.tsx`](../../src/tv/DetailPage.tsx) 收敛操作行为「播放/继续观看」「收藏/取消收藏」「完整简介」（简介溢出时显示）「屏蔽标签」，选集格统一固定为 `5rem` 高并保持多行标题截断不撑高。
 - 标准版首页未启用视频源时，[「导入视频源」](../../src/app/startup/SourceOnboarding.tsx)的导入区下方提供
   醒目的「导入遇到问题？」入口，打开项目的 GitHub Issues 列表；导入页和
-  [「关于 HGhubX」](../../src/features/settings/Settings.tsx)均提供「加入 TG 反馈群」。
+  [「关于 HGhubX」](../../src/features/settings/Settings.tsx)均提供「加入 TG 反馈频道」。
   两个固定 HTTPS 地址均交由系统打开；打开失败时尝试复制相应地址，不改变导入、订阅或设置状态。
   [「关于 HGhubX」](../../src/features/settings/Settings.tsx)保留项目仓库入口。
 

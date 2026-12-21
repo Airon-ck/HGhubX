@@ -7,7 +7,7 @@ import { Button } from "./ios/controls";
 
 const FEEDBACK_URLS = {
   issues: "https://github.com/zxsos/HGhubX/issues",
-  telegram: "https://t.me/HGhubX",
+  telegram: "https://t.me/HGhubxxx",
 } as const;
 
 export default function ProjectFeedbackButton({ channel, className = "" }: {
