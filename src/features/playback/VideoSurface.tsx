@@ -32,6 +32,7 @@ import type {
 import { disposeBalanceVolume, setBalanceVolume } from "./balanceVolume";
 import type { HlsQualityLevel } from "./qualityPolicy";
 import { tr } from "../../shared/i18n";
+import { DanmakuCanvas, type DanmakuCanvasProps } from "../danmaku/DanmakuCanvas";
 
 export type { HlsQualityLevel } from "./qualityPolicy";
 
@@ -622,6 +623,7 @@ type Props = {
     grain?: SuperResolutionTestGrain;
     faceMask?: SuperResolutionTestFaceMask;
   };
+  danmaku?: DanmakuCanvasProps;
   onToast?: (msg: string, icon?: Toast["icon"], tag?: string) => void;
   onTime?: (t: number) => void;
   onDuration?: (d: number) => void;
@@ -647,7 +649,7 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     volume = 1, rate = 1, ambientGlow = false, pictureEnhancement, balanceVolume = false,
     skipTiming, skipIntroSecs = 0, skipOutroSecs = 0, initialStartTime, initialStartKey, initialStartDuration,
     hlsLevel, onHlsLevelsChange,
-    srTestOptions, onToast,
+    srTestOptions, danmaku, onToast,
     onTime, onDuration, onSize, onPlay, onPlaying, onPause, onWaiting, onSeekWaitResolved, onSeeked, onEnded, onError, onClearError, onClick, className = "",
   },
   ref,
@@ -1957,6 +1959,9 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
         }}
         onError={handleVideoError}
       />
+      {danmaku && !suspended && (
+        <DanmakuCanvas videoRef={videoRef} active={active} {...danmaku} />
+      )}
       {outroPortalHost && outroCountdown !== null && outroCountdown > 0 && createPortal(
         <div
           role="status"

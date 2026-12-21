@@ -349,6 +349,11 @@ export function installFixture({ theme, titles, metrics = [], metricPages = 1, m
       if (command === "lan_session_stop" || command === "lan_update_local_snapshot" || command === "lan_connect_cancel" || command === "lan_respond_request" || command === "lan_disconnect") return null;
       if (command === "lan_send_handoff") return { ok: true, sourceInstalled: true };
       if (command === "scan_qr_native") return { outcome: "unavailable" };
+      if (command === "danmaku_test_server") return { ok: true, latencyMs: 42, message: null };
+      if (command === "danmaku_search" || command === "danmaku_bangumi") return [];
+      if (command === "danmaku_match") return { matched: false, animeId: null, animeTitle: null, episodeId: null, episodeTitle: null, episodes: [] };
+      if (command === "danmaku_fetch_comments" || command === "danmaku_fetch_url") return { items: [], totalRaw: 0 };
+      if (command === "danmaku_source_fetch") return null;
       return null;
     },
   };

@@ -124,6 +124,7 @@ mod tests {
                         mp4: true,
                         subtitles: false,
                         qualities: false,
+                        danmaku: false,
                     },
                     posts: false,
                     account: false,

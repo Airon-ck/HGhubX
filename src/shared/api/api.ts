@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, Detail, HotSearchVideo, HotTagItem, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -681,6 +681,66 @@ export const api = {
   i18nListInstalled: () => call<I18nInstalledPack[]>("i18n_list_installed"),
   i18nReadPack: (locale: string) => call<I18nLoadedPack>("i18n_read_pack", { locale }),
   i18nRemovePack: (locale: string) => call<I18nInstalledPack[]>("i18n_remove_pack", { locale }),
+  danmakuTestServer: (opts: { serverUrl: string; token?: string | null; allowLocalHttp?: boolean }) =>
+    invoke<DanmakuServerTestResult>("danmaku_test_server", {
+      serverUrl: opts.serverUrl,
+      token: opts.token ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+    }),
+  danmakuSearch: (opts: { serverUrl: string; token?: string | null; allowLocalHttp?: boolean; keyword: string }) =>
+    invoke<DanmakuAnimeOption[]>("danmaku_search", {
+      serverUrl: opts.serverUrl,
+      token: opts.token ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+      keyword: opts.keyword,
+    }),
+  danmakuBangumi: (opts: { serverUrl: string; token?: string | null; allowLocalHttp?: boolean; animeId: string }) =>
+    invoke<DanmakuEpisodeOption[]>("danmaku_bangumi", {
+      serverUrl: opts.serverUrl,
+      token: opts.token ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+      animeId: opts.animeId,
+    }),
+  danmakuMatch: (opts: {
+    serverUrl: string;
+    token?: string | null;
+    allowLocalHttp?: boolean;
+    title: string;
+    episode?: number | null;
+    episodeTitle?: string | null;
+    totalEpisodes?: number | null;
+  }) =>
+    invoke<DanmakuMatchResult>("danmaku_match", {
+      serverUrl: opts.serverUrl,
+      token: opts.token ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+      title: opts.title,
+      episode: opts.episode ?? null,
+      episodeTitle: opts.episodeTitle ?? null,
+      totalEpisodes: opts.totalEpisodes ?? null,
+    }),
+  danmakuFetchComments: (opts: {
+    serverUrl: string;
+    token?: string | null;
+    allowLocalHttp?: boolean;
+    episodeId: string;
+    chConvert?: number;
+  }) =>
+    invoke<DanmakuFetchResult>("danmaku_fetch_comments", {
+      serverUrl: opts.serverUrl,
+      token: opts.token ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+      episodeId: opts.episodeId,
+      chConvert: opts.chConvert ?? 0,
+    }),
+  danmakuFetchUrl: (opts: { url: string; headers?: Record<string, string> | null; allowLocalHttp?: boolean }) =>
+    invoke<DanmakuFetchResult>("danmaku_fetch_url", {
+      url: opts.url,
+      headers: opts.headers ?? null,
+      allowLocalHttp: Boolean(opts.allowLocalHttp),
+    }),
+  danmakuSourceFetch: (id: number, ep: number) =>
+    invoke<DanmakuFetchResult | null>("danmaku_source_fetch", { id, ep }),
 };
 
 export type NativeQrScanResult = {

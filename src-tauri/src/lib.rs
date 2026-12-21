@@ -3,6 +3,7 @@ mod apple_proxy;
 mod authors;
 mod cache;
 mod categories;
+mod danmaku;
 mod desktop_mini_pip;
 mod desktop_portrait;
 mod env;
@@ -1072,6 +1073,13 @@ pub fn run() {
             api::video::api_play,
             api::video::api_comments,
             api::video::api_comment_send,
+            danmaku::danmaku_test_server,
+            danmaku::danmaku_search,
+            danmaku::danmaku_bangumi,
+            danmaku::danmaku_match,
+            danmaku::danmaku_fetch_comments,
+            danmaku::danmaku_fetch_url,
+            danmaku::danmaku_source_fetch,
             api::interact::api_like,
             api::interact::api_collect,
             api::interact::api_follow,

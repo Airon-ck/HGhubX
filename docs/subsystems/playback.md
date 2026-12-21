@@ -237,3 +237,10 @@ CSS 横屏到系统横屏、自动旋转回合和退出时的列表重锚；Wind
 `tv` 场景入口是 `scripts/test-tv-remote.mjs`（mock Tauri IPC、真实 TV bootstrap，含 `picture-enhancement-tv-stacking` 验证 TV 端 `isolate` 分层、`/seg` `crossOrigin="anonymous"` 与增强画布持续出帧）。视口 resize 后
 必须等焦点提交并断言 `activeElement` 命中目标控件（未命中重试一次），再读焦点派生样式；
 不得在与 resize 同一次 evaluate 里同步断言 `:focus` 样式。
+
+## 弹幕叠加层（`src/features/danmaku/` 与 `src-tauri/src/danmaku/`）
+
+- 协议与后端：独立模块 `src-tauri/src/danmaku/`（`danmaku_test_server`、`danmaku_search`、`danmaku_bangumi`、`danmaku_match`、`danmaku_fetch_comments`、`danmaku_fetch_url`、`danmaku_source_fetch`）兼容弹弹play v2 JSON、B 站标准 XML、DPlayer JSON 与源插件原生 `danmaku` 返回；单响应上限 `12 MiB`、超时 `30s`、不放宽 CSP。日志与错误仅包含脱敏后的主机与状态码，不含令牌/路径/查询参数。
+- 网络与局域网边界：默认严格要求公网 `https://` 并复用共享连接池与 DNS 固定；用户可在单条服务器配置中显式开启「允许局域网或明文 HTTP」，仅对该服务器放行 `http://` 与私网/回环地址并强制绕过系统代理、锁定重定向同主机。
+- 匹配与限流保护：支持按源记忆「本源自动加载弹幕」（默认仅按需开启，避免对成人/无需弹幕源与快速划切请求打爆限流）；起播稳定 `1500ms` 后才发起自动匹配；首次匹配缓存整剧 `animeId` 与分集列表，切集直接拉 `comment/{episodeId}`；提供手动搜索、换集绑定、时间偏移（`±0.5s`/`±5s`）、样式与关键词/正则屏蔽、重复合并。
+- 渲染与平台限制：[`DanmakuCanvas.tsx`](../../src/features/danmaku/DanmakuCanvas.tsx) 与 [`danmakuEngine.ts`](../../src/features/danmaku/danmakuEngine.ts) 使用单 `<canvas>` + 离屏文本位图 LRU（256 项）叠加于 `VideoSurface`，暂停、失活、`document.hidden` 或原生画中画时立即停表（依不变量 14：系统原生画中画仅接管 `<video>` 视频轨本身，无法叠加 WebView Canvas 弹幕，退出画中画后自动恢复）。

@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICheck, ICompress, IExpand, IGlobe, ILockF, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
 import type { PlaybackClock } from "./playbackClock";
 import { PLAYBACK_RATES } from "./playbackRates";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -71,6 +71,8 @@ type Props = {
   onToggleQuality?: () => void;
   onOpenLines?: () => void;
   onOpenShortcuts?: () => void;
+  danmakuOn?: boolean;
+  onOpenDanmaku?: () => void;
 };
 
 const formatClock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
@@ -201,7 +203,7 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("feed.next"), swipeEp = false, preferHevc = false,
   qualityOptions, activeQuality = null, qualityMode, qualityPillLabel, onSelectQuality, quickLines, onMenuOpenChange,
   onToggle, onSeek, onSeekInteraction, onScrubbingChange, onRate, onMute, onVolume, onLock, onTheater, onPortraitDock, onTogglePip, onFullscreen,
-  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts,
+  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"speed" | "quality" | "line" | null>(null);
   const speedOpen = openMenu === "speed";
@@ -446,6 +448,17 @@ export default function PlayerControls({
               onChange={(e) => onVolume(Number(e.target.value))} />
           </div>
         </div>
+        {onOpenDanmaku && (
+          <Button
+            className={`player-control player-danmaku-btn ${danmakuOn ? "is-on" : ""}`}
+            aria-label={tr("danmaku.title")}
+            aria-pressed={danmakuOn}
+            data-tooltip={tr("danmaku.title")}
+            onClick={onOpenDanmaku}
+          >
+            <IDanmaku size={18} strokeWidth={1.7} />
+          </Button>
+        )}
         <Button className="player-control player-lock-btn" aria-label={tr("player.lockPlaybackControls")} aria-pressed={false} data-tooltip={tr("player.lockPlaybackControls")} onClick={onLock}><ILockF size={18} /></Button>
         {onOpenShortcuts && (
           <Button className="player-control player-shortcuts-btn" aria-label={tr("common.keyboardShortcuts")} data-tooltip={`${tr("common.keyboardShortcuts")} ?`} onClick={onOpenShortcuts}>

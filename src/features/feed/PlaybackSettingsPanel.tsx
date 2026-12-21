@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, ICompress, IExpand, IGlobe, IHeart, IHeartF,
+  IBoltF, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
   IList, ILockF, IPip, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -62,6 +62,8 @@ export type PlaybackSettingsPanelProps = {
   fullscreenHidden?: boolean;
   onToggleFullscreen?: () => void;
   onOpenHandoff?: () => void;
+  danmakuOn?: boolean;
+  onOpenDanmaku?: () => void;
   onClose: () => void;
 };
 
@@ -76,7 +78,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canLines = false, onOpenLines,
   onReplay, onEnterPip, fs = false, fullscreenHidden = false, onToggleFullscreen,
-  onOpenHandoff, onClose,
+  onOpenHandoff, danmakuOn = false, onOpenDanmaku, onClose,
 }: PlaybackSettingsPanelProps) {
   const tiles: QuickTile[] = [];
   if (hasMedia && onToggleMuted) {
@@ -159,6 +161,16 @@ export function PlaybackSettingsPanel({
       label: tr("common.switchLine"),
       icon: <IGlobe size={18} />,
       onClick: onOpenLines,
+    });
+  }
+  if (hasMedia && !playbackDisabled && onOpenDanmaku) {
+    tiles.push({
+      id: "danmaku",
+      label: tr("danmaku.title"),
+      icon: <IDanmaku size={18} />,
+      active: danmakuOn,
+      toggle: true,
+      onClick: onOpenDanmaku,
     });
   }
   if (hasMedia && !playbackDisabled && onReplay) {

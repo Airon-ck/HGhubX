@@ -28,6 +28,8 @@ export const STORAGE_KEYS = {
   miniPip: "hghubx_mini_pip_v1",
   sourceCoverAspect: "hghubx_source_cover_aspect_v1",
   portraitDock: "hghubx_portrait_dock",
+  danmakuConfig: "hghubx_danmaku_config_v1",
+  danmakuBindings: "hghubx_danmaku_bindings_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];

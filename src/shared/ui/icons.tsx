@@ -171,3 +171,18 @@ export const IDesignSpec = S(
     <path d="M13.5 6.5 17.5 10.5" />
   </>,
 );
+export const IDanmaku = S(
+  <>
+    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    <path d="M6.5 9.5h5M13.5 9.5h4M7.5 13h7.5M10 16h5.5" />
+  </>,
+);
+export const IPlus = S(<path d="M12 5v14M5 12h14" />);
+export const ITrash = S(
+  <>
+    <path d="M4 7h16" />
+    <path d="M9.5 4h5" />
+    <path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5L17.5 7" />
+    <path d="M10 11v6M14 11v6" />
+  </>,
+);

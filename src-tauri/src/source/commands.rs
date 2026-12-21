@@ -2518,6 +2518,49 @@ pub(crate) fn normalize_play_info(info: &mut Value) {
     {
         obj.insert("headers".into(), clean_headers);
     }
+    if let Some(raw_danmaku) = obj.remove("danmaku") {
+        let sanitized = match raw_danmaku {
+            Value::String(s) => {
+                let trimmed = s.trim();
+                if trimmed.starts_with("https://") {
+                    Some(Value::String(trimmed.to_string()))
+                } else {
+                    None
+                }
+            }
+            Value::Array(items) if !items.is_empty() => Some(Value::Array(items)),
+            Value::Object(mut dmap) => {
+                let valid_url = dmap
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("https://"))
+                    .map(|u| Value::String(u.to_string()));
+                if let Some(u) = valid_url {
+                    dmap.insert("url".into(), u);
+                    if let Some(h) = dmap
+                        .remove("headers")
+                        .and_then(|raw| crate::media_referer::sanitize_play_headers_json(&raw))
+                    {
+                        dmap.insert("headers".into(), h);
+                    }
+                    Some(Value::Object(dmap))
+                } else if dmap
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .is_some_and(|a| !a.is_empty())
+                {
+                    Some(Value::Object(dmap))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(clean) = sanitized {
+            obj.insert("danmaku".into(), clean);
+        }
+    }
 }
 
 #[cfg(test)]

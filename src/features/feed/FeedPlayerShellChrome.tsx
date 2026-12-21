@@ -22,6 +22,8 @@ import {
   type VideoHandle,
 } from "../playback";
 import { nextQuickRate } from "../playback/playbackRates";
+import { DanmakuQuickPanel } from "../danmaku/DanmakuQuickPanel";
+import type { DanmakuController } from "../danmaku/useDanmakuSession";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
@@ -31,7 +33,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IBoltF, IClose, ICompress, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IBoltF, IClose, ICompress, IDanmaku, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPip, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -146,6 +148,7 @@ type Props = {
   pushPage: (page: PageInput) => void;
   toast: (msg: string, icon?: Toast["icon"], tag?: string) => void;
   topTools?: ReactNode;
+  danmaku?: DanmakuController;
 };
 
 export function FeedPlayerShellChrome({
@@ -160,8 +163,9 @@ export function FeedPlayerShellChrome({
   follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrubbing: isScrubbing, scrubPreview, scrub = null, barPct = null, onBarDown, onBarMove, onBarUp,
   pickEp, desktopNext, onNext, lockControls, landscapeVideo = false, enterFs, toggleFull, exitFs,
-  onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools,
+  onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools, danmaku,
 }: Omit<Props, "clean">) {
+  const [danmakuOpen, setDanmakuOpen] = useState(false);
   const { capabilities, lineEpoch, activeSource } = useSourceState();
   const { hiddenPlaybackButtons } = usePreferences();
   const portraitDock = usePortraitDock();
@@ -359,6 +363,8 @@ export function FeedPlayerShellChrome({
           }}
           onOpenLines={capabilities.lines ? openLinePicker : undefined}
           onOpenShortcuts={() => window.dispatchEvent(new Event("hg:open-shortcuts"))}
+          danmakuOn={danmaku?.enabled}
+          onOpenDanmaku={danmaku && kind === "video" ? () => setDanmakuOpen(true) : undefined}
           onScrubbingChange={onScrubbingChange}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => { videoRef.current?.seek(t, source); playbackClock.publish(t); }}
@@ -530,6 +536,17 @@ export function FeedPlayerShellChrome({
                   <span>{tr("network.line")}</span>
                 </Button>
               )}
+              {danmaku && kind === "video" && !playbackDisabled && (
+                <Button
+                  type="button"
+                  aria-label={tr("danmaku.title")}
+                  aria-pressed={danmaku.enabled}
+                  onClick={() => { triggerHaptic("tap"); setDanmakuOpen(true); }}
+                  className={`mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable${danmaku.enabled ? " text-white" : " opacity-75"}`}
+                >
+                  <IDanmaku size={16} />
+                </Button>
+              )}
               {!isHidden("rate") && <Button
                 aria-label={tr("feed.switchSpeedCurrentX", effRate)}
                 onClick={() => {
@@ -687,6 +704,8 @@ export function FeedPlayerShellChrome({
               fullscreenHidden={!duoSeatedActive && isHidden("fullscreen")}
               onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
               onOpenHandoff={canHandoff ? openHandoff : undefined}
+              danmakuOn={danmaku?.enabled}
+              onOpenDanmaku={danmaku && kind === "video" ? () => { setPanel(null); setDanmakuOpen(true); } : undefined}
               onClose={() => setPanel(null)} />
           </Sheet>
 
@@ -787,6 +806,9 @@ export function FeedPlayerShellChrome({
             payload={handoffPayload}
           />
         </Suspense>
+      )}
+      {danmaku && danmakuOpen && kind === "video" && (
+        <DanmakuQuickPanel open={active && danmakuOpen} onClose={() => setDanmakuOpen(false)} controller={danmaku} />
       )}
     </>
   );
