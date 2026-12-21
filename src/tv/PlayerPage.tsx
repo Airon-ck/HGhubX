@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api, fmtTime } from "../shared/api/api";
 import { N_, tr, trDynamic, useLocale } from "../shared/i18n";
 import VideoSurface, { preloadHls, type VideoHandle } from "../features/playback/VideoSurface";
+import { VIDEO_FITS, useVideoFit, videoFitLabel } from "../features/playback/videoFit";
 import { createPlaybackClock, type PlaybackClock } from "../features/playback/playbackClock";
 import { formatNetSpeed, useMediaSpeed } from "../features/playback/BufferingIndicator";
 import {
@@ -250,6 +251,7 @@ export default function PlayerPage({
   const preferences = useContentPreferences();
   const { pictureEnhancement } = usePlaybackPreferences();
   const key = `${content.kind}:${content.id}`;
+  const [videoFit, setVideoFit] = useVideoFit(`${sourceKey}:${key}`);
   const [part, setPart] = useState(initialPart);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [denied, setDenied] = useState<{ request: string; content: TvContent } | null>(null);
@@ -917,6 +919,7 @@ export default function PlayerPage({
             key={surfaceKey}
             ref={video}
             src={mediaSrc}
+            fit={videoFit}
             preferDirect={preferDirect}
             active={foreground}
             autoPlay={wanted.current}
@@ -1208,6 +1211,14 @@ export default function PlayerPage({
                 </button>
               </>
             )}
+          </div>
+          <h3 id="player-fit-heading">{tr("feed.aspectFit")}</h3>
+          <div data-tv-region="player-fit" role="group" aria-labelledby="player-fit-heading" className="tv-player-options-row">
+            {VIDEO_FITS.map(value => (
+              <button key={value} data-tv-focus={`player:fit:${value}`} aria-pressed={videoFit === value} onClick={() => setVideoFit(value)}>
+                {videoFitLabel(value)}
+              </button>
+            ))}
           </div>
           <div data-tv-region="player-options-actions" className="tv-player-options-row">
             <button data-tv-focus="player:favorite" aria-pressed={favorite} disabled={!loaded || favoritePending} onClick={() => void toggleFavorite()}>

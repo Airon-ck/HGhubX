@@ -5,7 +5,7 @@ import { cover, isMobile } from "../../shared/api/api";
 import { useAccount, useNavigationActions, usePlaybackAudio, usePlaybackChrome, usePreferences, useSourceState, useStickyToast, useToast } from "../../shared/model/store";
 import { Img, registerRotatedToastHost } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
-import { PlaybackLock, VideoSurface, createPlaybackClock, preloadHls, useMediaSession, type VideoHandle } from "../playback";
+import { PlaybackLock, VideoSurface, createPlaybackClock, preloadHls, useMediaSession, useVideoFit, type VideoHandle } from "../playback";
 import { LandscapeBrightnessOverlay, LandscapeGestureHud, usePlaybackQuality } from "../playback/LandscapeGestureHud";
 import { useLandscapeGestures } from "../playback/useLandscapeGestures";
 import { computeFeedWindow, useFeedMediaCache } from "./feedCache";
@@ -136,7 +136,7 @@ export default function Feed({
   }, [filtering, accountScope, lineEpoch, kind, checked, tagsByKey, posts, details, blockReason]);
 
   const {
-    idsRef, index, renderIndex, fullscreen, vpLandscape, duo, orientTransition, portraitFit, setPortraitFit,
+    idsRef, index, renderIndex, fullscreen, vpLandscape, duo, orientTransition,
     onScroll, go, dragFeed, settleDrag, stepDir, canStep, desktopNext, toggleFull, enterFs, exitFs, requestLandscapeOrientation,
   } = useFeedViewport({
     playerRootRef, boxRef, videoRef, pinchRef, videoIds, effectiveVideoIds, startIndex, mode, kind, active,
@@ -151,6 +151,7 @@ export default function Feed({
   const detail = details[curId];
   const tagKey = `${accountScope}:${lineEpoch}:${kind}:${curId}`;
   const permissionKey = `${tagKey}:${revision}`;
+  const [videoFit, setVideoFit] = useVideoFit(permissionKey);
   const currentTags = tagKey in tagsByKey ? tagsByKey[tagKey] : (kind === "post" ? posts[curId]?.tags : detail?.tags);
   const tagsReady = !!checked[tagKey] || tagKey in tagsByKey;
   const blocked = filtering && tagsReady ? blockReason(currentTags) : null;
@@ -304,8 +305,7 @@ export default function Feed({
     setDuration(0); setErr(""); setWaiting(kind === "video" && (capabilities.playback.hls || capabilities.playback.mp4)); setPaused(false);
     setPlayingKey(""); setQuickMenu(null);
     playbackClock.publish(0);
-    setPortraitFit("contain");
-  }, [playKey, kind, playbackClock, setPortraitFit, capabilities.playback.hls, capabilities.playback.mp4]);
+  }, [playKey, kind, playbackClock, capabilities.playback.hls, capabilities.playback.mp4]);
 
   /* 音量/静音同步（移动端未手调前固定 1.0 增益，横屏右滑调音量后实时同步） */
   const effectiveVolume = landscapeGestures.effectiveVolume;
@@ -468,7 +468,7 @@ export default function Feed({
                           measurementKey={measurementKey}
                           enhancementKey={permissionKey}
                           streamKey={playKey}
-                          fit={!isDesktop && landscapeVideo && !fs && !vpLandscape ? portraitFit : "contain"}
+                          fit={videoFit}
                           onClick={() => { if (isDesktop) videoRef.current?.toggle(); }}
                           onTime={onTimeTick}
                           onDuration={onDurationTick}
@@ -545,7 +545,7 @@ export default function Feed({
           muted={muted} setMuted={setMuted} volume={volume} setVolume={setVolume} swipeEp={swipeEp} setSwipeEp={setSwipeEp}
           preferHevc={preferHevc} setPreferHevc={quality.onPreferHevcChange} hasHevc={Boolean(hevcUrl)} hasQuality={Boolean(playUrl)}
           qualityPlan={quality.plan} onSelectQuality={quality.plan.canSwitch ? quality.onSelectQuality : undefined} onLineSwitched={retryStream} quickMenu={quickMenu} setQuickMenu={setQuickMenu}
-          onScrubbingChange={setDesktopScrubbing} portraitFit={portraitFit} setPortraitFit={setPortraitFit}
+          onScrubbingChange={setDesktopScrubbing} videoFit={videoFit} onVideoFit={value => { setZoom({ s: 1, x: 0, y: 0, g: false }); setVideoFit(value); }}
           playKey={playKey} curId={curId} curEp={curEp}
           kind={kind} meta={meta} liked={liked} collected={collected} likePending={likePending} collectPending={collectPending} onLike={onLike} onFav={onFav} likeCount={likeCount} collectCount={collectCount}
           episodes={episodes} related={related} follows={follows} followPending={followPending}
