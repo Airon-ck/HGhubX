@@ -1101,6 +1101,7 @@ pub fn run() {
             source::commands::source_sessions,
             source::commands::source_video_detail,
             source::commands::source_post_detail,
+            source::commands::source_search,
             source::commands::source_take_deep_link,
             source::browser_fetch::source_browser_fetch_complete,
             source::file_import::source_peek_file_import,
