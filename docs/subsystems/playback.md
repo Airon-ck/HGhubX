@@ -240,7 +240,7 @@ CSS 横屏到系统横屏、自动旋转回合和退出时的列表重锚；Wind
 
 ## 弹幕叠加层（`src/features/danmaku/` 与 `src-tauri/src/danmaku/`）
 
-- 协议与后端：独立模块 `src-tauri/src/danmaku/`（`danmaku_test_server`、`danmaku_search`、`danmaku_bangumi`、`danmaku_match`、`danmaku_fetch_comments`、`danmaku_fetch_url`、`danmaku_source_fetch`）兼容弹弹play v2 JSON、B 站标准 XML、DPlayer JSON 与源插件原生 `danmaku` 返回；单响应上限 `12 MiB`、超时 `30s`、不放宽 CSP。日志与错误仅包含脱敏后的主机与状态码，不含令牌/路径/查询参数。
+- 协议与后端：独立模块 `src-tauri/src/danmaku/`（`danmaku_test_server`、`danmaku_search`、`danmaku_bangumi`、`danmaku_match`、`danmaku_fetch_comments`、`danmaku_fetch_url`、`danmaku_source_fetch`）兼容弹弹play v2 JSON、B 站标准 XML、DPlayer JSON 与源插件原生 `danmaku` 返回；单响应上限 `12 MiB`、超时 `45s`、不放宽 CSP。日志与错误仅包含脱敏后的主机与状态码，不含令牌/路径/查询参数。
 - 网络与局域网边界：默认严格要求公网 `https://` 并复用共享连接池与 DNS 固定；用户可在单条服务器配置中显式开启「允许局域网或明文 HTTP」，仅对该服务器放行 `http://` 与私网/回环地址并强制绕过系统代理、锁定重定向同主机。
-- 匹配与限流保护：支持按源记忆「本源自动加载弹幕」（默认仅按需开启，避免对成人/无需弹幕源与快速划切请求打爆限流）；起播稳定 `1500ms` 后才发起自动匹配；首次匹配缓存整剧 `animeId` 与分集列表，切集直接拉 `comment/{episodeId}`；提供手动搜索、换集绑定、时间偏移（`±0.5s`/`±5s`）、样式与关键词/正则屏蔽、重复合并。
-- 渲染与平台限制：[`DanmakuCanvas.tsx`](../../src/features/danmaku/DanmakuCanvas.tsx) 与 [`danmakuEngine.ts`](../../src/features/danmaku/danmakuEngine.ts) 使用单 `<canvas>` + 离屏文本位图 LRU（256 项）叠加于 `VideoSurface`，暂停、失活、`document.hidden` 或原生画中画时立即停表（依不变量 14：系统原生画中画仅接管 `<video>` 视频轨本身，无法叠加 WebView Canvas 弹幕，退出画中画后自动恢复）。
+- 匹配与限流保护：支持按源记忆「本源自动加载弹幕」（默认仅按需开启，避免对成人/无需弹幕源与快速划切请求打爆限流）；起播稳定 `400ms` 后才发起自动匹配（已有绑定或源原生弹幕为 `150ms`）；首次 `danmaku_match` 命中即刻返回拉取 `comment/{episodeId}`，并在弹幕展示后后台异步预取完整分集列表供切集复用；同一播放会话起播解锁后暂停/继续不中止请求也不清空已加载弹幕；提供手动搜索、换集绑定、时间偏移（`±0.5s`/`±5s`）、样式与关键词/正则屏蔽、重复合并。
+- 渲染与平台限制：[`DanmakuCanvas.tsx`](../../src/features/danmaku/DanmakuCanvas.tsx) 与 [`danmakuEngine.ts`](../../src/features/danmaku/danmakuEngine.ts) 使用单 `<canvas>` + 离屏文本位图 LRU（256 项）叠加于 `VideoSurface`，加载或 seek 后即时预铺最近 4 秒内的至多 12 条弹幕以避免空白等待；暂停、失活、`document.hidden` 或原生画中画时立即停表（依不变量 14：系统原生画中画仅接管 `<video>` 视频轨本身，无法叠加 WebView Canvas 弹幕，退出画中画后自动恢复）。

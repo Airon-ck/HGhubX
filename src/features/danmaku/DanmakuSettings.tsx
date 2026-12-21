@@ -106,11 +106,12 @@ function ServerEditorDialog({
   };
 
   const body = (
-    <div className="p-4 flex flex-col gap-3">
+    <div data-sheet-body="" className="hg-dm-sheet hg-dm-sheet-dialog">
       <DialogHeader
         title={initial ? tr("danmaku.editServer") : tr("danmaku.addServer")}
         onClose={onClose}
       />
+      <div className="hg-dm-scroll">
       <div className="hg-dm-field">
         <label htmlFor="hg-dm-name">{tr("danmaku.serverName")}</label>
         <Input
@@ -156,7 +157,8 @@ function ServerEditorDialog({
           {testMsg.text}
         </div>
       )}
-      <div className="flex items-center justify-end gap-2 pt-2">
+      </div>
+      <div className="hg-dm-footer">
         <Button type="button" variant="secondary" disabled={testing} onClick={() => void handleTest()}>
           {testing ? <Loader className="w-4 h-4 spinner" /> : <IRefresh size={14} />}
           <span>{tr("danmaku.testConnection")}</span>
@@ -356,7 +358,7 @@ export function DanmakuServerManagerModal({ open, onClose }: { open: boolean; on
   };
 
   const content = (
-    <div className="p-4 flex flex-col gap-3 max-h-[82vh] overflow-y-auto">
+    <div data-sheet-body="" className="hg-dm-sheet hg-dm-sheet-dialog">
       <DialogHeader
         title={tr("danmaku.serversTitle")}
         onClose={onClose}
@@ -367,6 +369,7 @@ export function DanmakuServerManagerModal({ open, onClose }: { open: boolean; on
           </Button>
         }
       />
+      <div className="hg-dm-scroll">
       <div className="hg-dm-row">
         <div className="flex-1 min-w-0">
           <div className="text-[13.5px] text-on">{tr("danmaku.autoMatchMode")}</div>
@@ -438,9 +441,10 @@ export function DanmakuServerManagerModal({ open, onClose }: { open: boolean; on
           })}
         </div>
       )}
-      <div className="pt-2 border-t border-white/10">
+      <div className="pt-2 border-t border-white/10 shrink-0">
         <div className="text-[13px] font-medium text-on mb-2">{tr("danmaku.styleAndFilters")}</div>
         <DanmakuStyleControls />
+      </div>
       </div>
       {editing !== undefined && (
         <ServerEditorDialog

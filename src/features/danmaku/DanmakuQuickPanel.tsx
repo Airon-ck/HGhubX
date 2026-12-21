@@ -18,10 +18,12 @@ export function DanmakuQuickPanel({
   open,
   onClose,
   controller,
+  useSideDrawer = false,
 }: {
   open: boolean;
   onClose: () => void;
   controller: DanmakuController;
+  useSideDrawer?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("control");
   const [managerOpen, setManagerOpen] = useState(false);
@@ -104,23 +106,26 @@ export function DanmakuQuickPanel({
   })();
 
   const body = (
-    <div className="p-4 flex flex-col gap-3 max-h-[82vh] overflow-y-auto">
+    <div data-sheet-body="" className="hg-dm-sheet">
       <DialogHeader title={tr("danmaku.title")} onClose={onClose} />
-      <SegmentedControl
-        className="w-full"
-        aria-label={tr("danmaku.title")}
-        activeIndex={tab === "control" ? 0 : tab === "search" ? 1 : 2}
-      >
-        <Button type="button" aria-pressed={tab === "control"} onClick={() => setTab("control")}>
-          {tr("danmaku.tabControl")}
-        </Button>
-        <Button type="button" aria-pressed={tab === "search"} onClick={() => setTab("search")}>
-          {tr("danmaku.tabSearch")}
-        </Button>
-        <Button type="button" aria-pressed={tab === "style"} onClick={() => setTab("style")}>
-          {tr("danmaku.tabStyle")}
-        </Button>
-      </SegmentedControl>
+      <div className="hg-dm-tabs">
+        <SegmentedControl
+          className="w-full"
+          aria-label={tr("danmaku.title")}
+          activeIndex={tab === "control" ? 0 : tab === "search" ? 1 : 2}
+        >
+          <Button type="button" aria-pressed={tab === "control"} onClick={() => setTab("control")}>
+            {tr("danmaku.tabControl")}
+          </Button>
+          <Button type="button" aria-pressed={tab === "search"} onClick={() => setTab("search")}>
+            {tr("danmaku.tabSearch")}
+          </Button>
+          <Button type="button" aria-pressed={tab === "style"} onClick={() => setTab("style")}>
+            {tr("danmaku.tabStyle")}
+          </Button>
+        </SegmentedControl>
+      </div>
+      <div className="hg-dm-scroll">
 
       {tab === "control" && (
         <div className="flex flex-col gap-3">
@@ -277,13 +282,14 @@ export function DanmakuQuickPanel({
       )}
 
       {tab === "style" && <DanmakuStyleControls />}
+      </div>
       {managerOpen && <DanmakuServerManagerModal open={managerOpen} onClose={() => setManagerOpen(false)} />}
     </div>
   );
 
   if (isMobile) {
     return (
-      <Sheet open={open} onClose={onClose} label={tr("danmaku.title")} z="playback-settings-overlay" avoidNativeKeyboard>
+      <Sheet open={open} onClose={onClose} label={tr("danmaku.title")} z={`playback-settings-overlay feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} avoidNativeKeyboard>
         {body}
       </Sheet>
     );

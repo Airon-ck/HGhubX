@@ -12,7 +12,7 @@ use std::time::Duration;
 use url::{Host, Url};
 
 pub const MAX_DANMAKU_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
-const DANMAKU_TIMEOUT_SECS: u64 = 30;
+const DANMAKU_TIMEOUT_SECS: u64 = 45;
 const MAX_REDIRECTS: usize = 5;
 
 fn is_local_or_private_host(url: &Url) -> bool {

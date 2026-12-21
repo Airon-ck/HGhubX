@@ -68,7 +68,7 @@ type CachedEntry = {
 };
 
 const MAX_CACHE = 12;
-const STABLE_DELAY_MS = 1500;
+const STABLE_DELAY_MS = 400;
 const commentCache = new Map<string, CachedEntry>();
 
 function putCache(key: string, entry: CachedEntry): void {
@@ -151,6 +151,14 @@ export function useDanmakuSession(args: {
   const scopeRef = useRef(activeScopeKey);
   scopeRef.current = activeScopeKey;
   const forceServerRef = useRef(false);
+  const unlockedScopeRef = useRef("");
+  const loadedScopeRef = useRef("");
+  if (activeScopeKey && playingKey === playKey && !paused) {
+    unlockedScopeRef.current = activeScopeKey;
+  }
+  const isPlayUnlocked = Boolean(
+    activeScopeKey && playingKey === playKey && (!paused || unlockedScopeRef.current === activeScopeKey),
+  );
 
   const curEpTitle = useMemo(
     () => episodes.find((e) => e.ep_num === episodeNum)?.title || "",
@@ -208,14 +216,28 @@ export function useDanmakuSession(args: {
   }, []);
 
   useEffect(() => {
-    if (!active || !videoId || !config.enabled) {
-      if (!videoId) resetView("idle");
+    if (!active || !videoId) {
+      if (!videoId) {
+        loadedScopeRef.current = "";
+        resetView("idle");
+      }
+      return;
+    }
+    if (!config.enabled) {
+      if (loadedScopeRef.current !== activeScopeKey) {
+        loadedScopeRef.current = "";
+        resetView("idle");
+      }
       return;
     }
     const localScope = activeScopeKey;
     const isStale = () => scopeRef.current !== localScope;
     const isForced = forceServerRef.current;
     forceServerRef.current = false;
+
+    if (!isForced && loadedScopeRef.current === localScope) {
+      return;
+    }
 
     const nativeInline = extractInlineNativeItems(playDanmaku);
     const nativeUrl = typeof playDanmaku === "string"
@@ -226,6 +248,7 @@ export function useDanmakuSession(args: {
       : null;
 
     if (!isForced && nativeInline && nativeInline.length > 0) {
+      loadedScopeRef.current = localScope;
       applyEntry({
         items: nativeInline,
         totalRaw: nativeInline.length,
@@ -248,18 +271,18 @@ export function useDanmakuSession(args: {
     const wantNative = Boolean(nativeUrl || hasNativeCap);
 
     if (!wantNative && !wantExternal) {
+      loadedScopeRef.current = "";
       resetView("idle");
       return;
     }
 
-    const isPlayingReady = playingKey === playKey && !paused;
-    if (!isForced && !isPlayingReady && !wantNative) {
-      resetView("waiting");
+    if (!isForced && !isPlayUnlocked && !wantNative) {
+      if (loadedScopeRef.current !== localScope) resetView("waiting");
       return;
     }
 
     let cancelled = false;
-    const delayMs = isForced ? 0 : (wantNative ? 150 : STABLE_DELAY_MS);
+    const delayMs = isForced ? 0 : (hasValidBinding || wantNative ? 150 : STABLE_DELAY_MS);
     setStatus("waiting");
 
     const timer = window.setTimeout(() => {
@@ -278,6 +301,7 @@ export function useDanmakuSession(args: {
             }
             if (cancelled || isStale()) return;
             if (nativeRes && nativeRes.items.length > 0) {
+              loadedScopeRef.current = localScope;
               applyEntry({
                 items: nativeRes.items,
                 totalRaw: nativeRes.totalRaw,
@@ -317,6 +341,7 @@ export function useDanmakuSession(args: {
                 const cKey = `${boundServer.id}:${targetEp.episodeId}`;
                 const cached = !isForced ? commentCache.get(cKey) : undefined;
                 if (cached) {
+                  loadedScopeRef.current = localScope;
                   applyEntry(cached);
                   return;
                 }
@@ -346,6 +371,7 @@ export function useDanmakuSession(args: {
                   episodes: eps,
                   manual: savedBinding.manual,
                 });
+                loadedScopeRef.current = localScope;
                 applyEntry(entry);
                 return;
               }
@@ -371,6 +397,7 @@ export function useDanmakuSession(args: {
               const cKey = `${srv.id}:${matched.episodeId}`;
               const cached = !isForced ? commentCache.get(cKey) : undefined;
               if (cached) {
+                loadedScopeRef.current = localScope;
                 applyEntry(cached);
                 return;
               }
@@ -402,7 +429,37 @@ export function useDanmakuSession(args: {
                   manual: false,
                 });
               }
+              loadedScopeRef.current = localScope;
               applyEntry(entry);
+              // Prefetch full episode list in background after comments are already visible so next episode skips match().
+              if (matched.animeId && (!matched.episodes || matched.episodes.length === 0)) {
+                const prefetchScope = localScope;
+                const prefetchSourceId = sourceId;
+                const prefetchVideoId = videoId;
+                const prefetchServer = srv;
+                const prefetchAnimeId = matched.animeId;
+                const prefetchAnimeTitle = matched.animeTitle || videoTitle;
+                void api.danmakuBangumi({
+                  serverUrl: prefetchServer.url,
+                  token: prefetchServer.token,
+                  allowLocalHttp: prefetchServer.allowLocalHttp,
+                  animeId: prefetchAnimeId,
+                }).then((eps) => {
+                  if (!eps.length) return;
+                  const existing = getDanmakuBinding(prefetchSourceId, prefetchVideoId);
+                  if (existing && existing.manual && existing.animeId !== prefetchAnimeId) return;
+                  saveDanmakuBinding(prefetchSourceId, prefetchVideoId, {
+                    serverId: prefetchServer.id,
+                    animeId: prefetchAnimeId,
+                    animeTitle: prefetchAnimeTitle,
+                    episodes: eps,
+                    manual: existing?.manual ?? false,
+                  });
+                  if (scopeRef.current === prefetchScope) {
+                    setMatchedEpisodes(eps);
+                  }
+                }).catch(() => {});
+              }
               return;
             } catch (e) {
               lastErr = e instanceof Error ? e.message : String(e ?? "");
@@ -440,7 +497,7 @@ export function useDanmakuSession(args: {
     curEpTitle,
     playingKey,
     playKey,
-    paused,
+    isPlayUnlocked,
     config.enabled,
     config.autoMatchMode,
     autoLoadThisSource,
@@ -471,6 +528,7 @@ export function useDanmakuSession(args: {
   }, [sourceId]);
 
   const reload = useCallback((force = true) => {
+    loadedScopeRef.current = "";
     forceServerRef.current = force;
     setReloadNonce((n) => n + 1);
   }, []);
@@ -512,6 +570,7 @@ export function useDanmakuSession(args: {
         sourceKind: "server",
       };
       putCache(`${server.id}:${episode.episodeId}`, entry);
+      loadedScopeRef.current = localScope;
       applyEntry(entry);
     }).catch((e) => {
       if (scopeRef.current !== localScope) return;
@@ -522,6 +581,7 @@ export function useDanmakuSession(args: {
 
   const clearBinding = useCallback(() => {
     if (!videoId) return;
+    loadedScopeRef.current = "";
     clearDanmakuBinding(sourceId, videoId);
     resetView("idle");
   }, [sourceId, videoId, resetView]);

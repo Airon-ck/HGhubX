@@ -476,12 +476,6 @@ pub async fn danmaku_match(
                         .get("episodeTitle")
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    let episodes = match anime_id.as_deref() {
-                        Some(aid) => fetch_bangumi_episodes_internal(&base, aid, allow_local)
-                            .await
-                            .unwrap_or_default(),
-                        None => Vec::new(),
-                    };
                     if episode_id.is_some() {
                         return Ok(DanmakuMatchResult {
                             matched: true,
@@ -489,7 +483,7 @@ pub async fn danmaku_match(
                             anime_title,
                             episode_id,
                             episode_title: episode_title_matched,
-                            episodes,
+                            episodes: Vec::new(),
                         });
                     }
                 }

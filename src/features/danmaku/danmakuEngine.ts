@@ -121,6 +121,82 @@ export class DanmakuEngine {
     this.cursor = lowerBoundTime(this.items, eff);
     if (this.ctx && this.width > 0 && this.height > 0) {
       this.ctx.clearRect(0, 0, this.width, this.height);
+      const nowMs = typeof performance !== "undefined" ? performance.now() : 0;
+      this.seedRecent(currentMediaTime, nowMs);
+    }
+  }
+
+  private seedRecent(currentMediaTime: number, nowMs: number): void {
+    if (this.items.length === 0 || this.width <= 0 || this.height <= 0 || this.cursor <= 0) return;
+    const eff = currentMediaTime + this.offsetSec;
+    const lookbackStart = Math.max(0, eff - 4.0);
+    const startIdx = lowerBoundTime(this.items, lookbackStart);
+    const lineHeight = Math.ceil(this.style.fontSize * 1.42);
+    const usableHeight = Math.max(lineHeight, this.height * this.style.area);
+    const maxLanes = Math.max(1, Math.floor(usableHeight / lineHeight));
+    const cap = this.style.maxOnScreen > 0 ? Math.min(12, this.style.maxOnScreen) : 12;
+    let seeded = 0;
+
+    for (let i = this.cursor - 1; i >= startIdx && seeded < cap; i -= 1) {
+      const item = this.items[i];
+      const elapsed = eff - item.t;
+      if (elapsed < 0) continue;
+      const sprite = this.getSprite(item.text, item.c);
+      if (!sprite) continue;
+
+      if (item.m === 5 || item.m === 4) {
+        if (elapsed >= FIXED_HOLD_SECS) continue;
+        const lane = this.allocateFixedLane(item.m, maxLanes);
+        if (lane < 0) continue;
+        const y = item.m === 5
+          ? 8 + lane * lineHeight
+          : Math.max(8, this.height - 8 - (lane + 1) * lineHeight);
+        this.active.push({
+          sprite,
+          mode: item.m,
+          lane,
+          x: (this.width - sprite.width) / 2,
+          y,
+          speed: 0,
+          bornAt: nowMs - elapsed * 1000,
+          life: FIXED_HOLD_SECS * 1000,
+        });
+        seeded += 1;
+        continue;
+      }
+
+      const durationSec = Math.max(4.5, Math.min(12, 8.5 / this.style.speed));
+      const speed = (this.width + sprite.width) / durationSec;
+      const x = this.width - speed * elapsed;
+      if (x + sprite.width <= 16) continue;
+      let pickedLane = -1;
+      for (let lane = 0; lane < maxLanes; lane += 1) {
+        let overlaps = false;
+        for (let j = 0; j < this.active.length; j += 1) {
+          const c = this.active[j];
+          if (c.mode !== 1 || c.lane !== lane) continue;
+          if (x < c.x + c.sprite.width + SCROLL_GAP_PX && x + sprite.width + SCROLL_GAP_PX > c.x) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) {
+          pickedLane = lane;
+          break;
+        }
+      }
+      if (pickedLane < 0) continue;
+      this.active.push({
+        sprite,
+        mode: 1,
+        lane: pickedLane,
+        x,
+        y: 8 + pickedLane * lineHeight,
+        speed,
+        bornAt: nowMs - elapsed * 1000,
+        life: durationSec * 1000,
+      });
+      seeded += 1;
     }
   }
 

@@ -804,11 +804,12 @@ export function FeedPlayerShellChrome({
             open={active && handoffPayload !== null}
             onClose={() => setHandoffPayload(null)}
             payload={handoffPayload}
+            useSideDrawer={useSideDrawer}
           />
         </Suspense>
       )}
       {danmaku && danmakuOpen && kind === "video" && (
-        <DanmakuQuickPanel open={active && danmakuOpen} onClose={() => setDanmakuOpen(false)} controller={danmaku} />
+        <DanmakuQuickPanel open={active && danmakuOpen} onClose={() => setDanmakuOpen(false)} controller={danmaku} useSideDrawer={useSideDrawer} />
       )}
     </>
   );
