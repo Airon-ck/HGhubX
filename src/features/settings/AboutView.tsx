@@ -16,7 +16,7 @@ import "./about-view.css";
 
 const REPO_URL = "https://github.com/zxsos/HGhubX";
 const ISSUES_URL = "https://github.com/zxsos/HGhubX/issues";
-const TG_URL = "https://t.me/HGhubxxx";
+const TG_URL = "https://t.me/HGhubX";
 
 function platformName(): string {
   if (platform === "android") return "Android";
@@ -222,7 +222,7 @@ export default function AboutView({
           </span>
           <span className="hg-about-tile-copy">
             <span className="hg-about-tile-label">{tr("update.telegramGroup")}</span>
-            <span className="hg-about-tile-sub">t.me/HGhubxxx</span>
+            <span className="hg-about-tile-sub">t.me/HGhubX</span>
           </span>
         </Button>
       </div>
