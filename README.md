@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/26d91b0a-4b35-4c0f-bff6-7222ebc0e89e
 | 平台 | 发布渠道 | 安装包与说明 |
 | --- | --- | --- |
 | **Windows** | 标准版（`v*`） | `x64-setup.exe`（安装版）、`x64_portable.zip`（便携版） |
-| **macOS** | 标准版（`v*`） | `universal.dmg`（Apple Silicon/Intel 通用） |
+| **macOS** | 标准版（`v*`） | `arm64.dmg`（Apple Silicon M 系列）、`x86_64.dmg`（Intel） |
 | **Linux** | 标准版（`v*`） | `amd64.deb`、`x86_64.rpm`（WebKitGTK 不含画面增强、微光与平衡音量） |
 | **Android（手机/平板）** | 标准版（`v*`） | `arm64.apk`、`arm.apk`、`x86_64.apk`（`com.hghubx.app`） |
 | **Android TV（电视/盒子）** | TV 独立版（`tv-v*`） | `HGhubX-TV_*_arm64.apk`、`arm.apk`、`x86_64.apk`（`com.hghubx.tv`，**请勿安装手机版**） |
