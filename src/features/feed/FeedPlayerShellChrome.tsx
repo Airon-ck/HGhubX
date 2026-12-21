@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import type { Episode, Post, VideoCard } from "../../shared/api/types";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { usePreferences, useSourceState, useToast, type PageInput, type Toast } from "../../shared/model/store";
 import { openLinePicker } from "../../shared/model/quickOverlays";
 import { exitDesktopMiniPip, isDesktopMiniPipActive, useDesktopMiniPip } from "../../shared/model/desktopMiniPip";
@@ -318,7 +319,7 @@ export function FeedPlayerShellChrome({
       related={capabilities.detail.related ? related : []} following={follows.includes(meta.authorId)} followPending={followPending}
       onFollow={() => void onFollow()} onTag={openTag} onBlockTag={tag => openTagMenu([tag])} onClose={onClose}
       onAuthor={() => { if (capabilities.catalog.authors && meta.authorId > 0) { closePanels(); pushPage({ kind: "user", id: meta.authorId, name: meta.author }); } }}
-      onRelated={(video, visible) => { closePanels(); pushPage({ kind: "feed", videoIds: visible.map(item => item.id), index: visible.findIndex(item => item.id === video.id), title: tr("feed.relatedVideos") }); }} />
+      onRelated={(video, visible) => { closePanels(); pushPage(buildCardOpenPage(video, visible, tr("feed.relatedVideos"))); }} />
   );
 
   return (

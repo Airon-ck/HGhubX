@@ -35,9 +35,7 @@
 
 ## 核心方法
 
-JSON 包校验要求 `capabilities.search`、`capabilities.detail.episodes` 为 `true`；
-联网源还须启用 `capabilities.playback.hls` 或 `capabilities.playback.mp4`。三类网络声明均为空的
-离线源可以不提供播放能力。能力声明通过包校验，不等于方法已实现；要在壳里走通声明的每条路径。
+JSON 包校验要求 `capabilities.search` 为 `true`，并二选一满足：① 视频核心（`capabilities.detail.episodes: true`，且联网源须启用 `capabilities.playback.hls` 或 `capabilities.playback.mp4`；三类网络声明均为空的离线源可不提供播放能力）；② 纯图文源（`capabilities.posts: true`，无需伪造 `detail.episodes` 或 `playback`）。能力声明通过包校验，不等于方法已实现；要在壳里走通声明的每条路径。
 
 | 导出方法 | 输入 | 成功响应 |
 | --- | --- | --- |
@@ -50,8 +48,13 @@ JSON 包校验要求 `capabilities.search`、`capabilities.detail.episodes` 为 
 ### 搜索
 
 `q` 是客户端提交给插件的搜索文字，`kind: "video"` 或 `null` 对应视频，`kind: "post"` 对应图文帖子。
-只有声明 `posts` 的源才会在标准版展示帖子搜索入口。无论是否命中，`keyword` 都回传本次请求的
+只有声明 `posts` 的源才会在标准版展示帖子搜索入口；**纯图文或无视频入口的图文主站源**在全局搜索页与页内搜索中会默认请求 `kind: "post"`（纯图文源隐藏无效的「视频」标签，跨源搜索仍按源能力分别请求并仅在存在支持 `posts` 的源时显示切换栏）。无论是否命中，`keyword` 都回传本次请求的
 `q`；正常空结果仍必须带 `items` 和 `pagination`。
+
+**列表与搜索混排帖子卡片（`VideoCard.kind`）**：混合站若要在 `search(kind="video")` 或 `category`、`topic`、`tagVideos`、`userVideos`、`following`、`related` 等列表返回图文帖子，只需在对应条目上补充可选字段 `kind: "post"`（缺省视为 `"video"`）并确保已声明 `capabilities.posts: true` 与导出 `post({ id })`：
+- 标准版各列表与跨源搜索会将其渲染为帖子卡片（`coverRole="post"`、「帖子」角标，隐藏集数/评分），按 `kind:id` 独立去重避免视频与帖子同号撞车，点击后直接打开图文详情（`post({ id })`），点视频时自动过滤掉混排帖子不进入上下滑视频 `Feed`；
+- 竖屏全屏 `home()` 会自动跳过 `kind: "post"` 条目，避免播放器误请求图文 ID；
+- 独立 Android TV 版会保留 `kind: "post"` 并在 `Home`/`Browse` 混排页执行 `qualifyVisiblePosts` 校验（无播放段的纯图文帖不会打断电视播放）。
 
 目前 `capabilities.search` 只是布尔值，不表示标题、题材或精确编号匹配范围；没有已投产的
 `searchMode` 声明。只支持编号的源应在自己的介绍里写明范围；支持关键词的源要实际匹配，
@@ -61,7 +64,7 @@ JSON 包校验要求 `capabilities.search`、`capabilities.detail.episodes` 为 
 ### 详情与播放
 
 - [VideoCard / Detail / Episode](../../src/shared/api/types.ts)：卡片常用字段为
-  `id`、`title`、`cover`、`tags`、`episode_count`、`total_episodes`、`score`、
+  `id`、可选 `kind`（`"video"` | `"post"`，缺省 `"video"`；标注 `"post"` 时须开启 `capabilities.posts: true` 并实现 `post({ id })`）、`title`、`cover`、`tags`、`episode_count`、`total_episodes`、`score`、
   `hot`、`like_count`、`collect_count`、`comment_count`、`is_finished`、`is_original`；
   卡片、详情、榜单、帖子与专题均支持可选 `cover_fallbacks: string[]`，在主封面加载失败时由客户端按序回退。
   没有标签时返回 `tags: []`。详情另外提供 `description`、`author`、`counts` 和 `episodes`；
@@ -88,8 +91,10 @@ JSON 包校验要求 `capabilities.search`、`capabilities.detail.episodes` 为 
 
 ```json
 // VideoCard（用于 home / category / search / related / userVideos / topic.videos 的 items 元素）
+// 混排图文帖子时补充 "kind": "post"（缺省 "video"），且须声明 capabilities.posts: true 并实现 post({ id })
 {
   "id": 10001,
+  "kind": "video",
   "title": "影片标题",
   "cover": "https://img.example.com/cover.jpg",
   "description": "一句话简介",

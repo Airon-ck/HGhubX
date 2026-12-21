@@ -1023,7 +1023,7 @@
     "error.sourceManifestDuplicateField": "{0} 存在重复字段名：{1}",
     "error.sourceManifestInvalidField": "视频源清单字段 {0} 无效",
     "error.sourceManifestInvalidText": "{0} 无效（不能为空、不超过 {1} 字符且不含 HTML 标签或控制字符）",
-    "error.sourceMissingCoreCapabilities": "视频源缺少必选核心能力（需要 search、detail.episodes 与 playback）",
+    "error.sourceMissingCoreCapabilities": "视频源缺少必选核心能力（需要 search，以及 detail.episodes + playback 或 posts）",
     "error.sourceMissingItemsList": "视频源返回的数据缺少条目列表",
     "error.sourceNoUpdateUrls": "该视频源未配置更新链接（updateUrls）；请直接复制新口令覆盖导入",
     "error.sourceNotFound": "视频源不存在",

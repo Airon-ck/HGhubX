@@ -1023,7 +1023,7 @@
     "error.sourceManifestDuplicateField": "{0} has a duplicate field name: {1}",
     "error.sourceManifestInvalidField": "Invalid source manifest field: {0}",
     "error.sourceManifestInvalidText": "{0} is invalid (must be 1-{1} characters without HTML tags or control characters)",
-    "error.sourceMissingCoreCapabilities": "Source is missing required core capabilities (search, detail.episodes, and playback)",
+    "error.sourceMissingCoreCapabilities": "Source is missing required core capabilities (requires search, plus detail.episodes + playback or posts)",
     "error.sourceMissingItemsList": "Source response is missing an items list",
     "error.sourceNoUpdateUrls": "This source has no updateUrls configured; paste a new share code to overwrite",
     "error.sourceNotFound": "Source not found",
