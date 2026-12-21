@@ -205,6 +205,13 @@ fn set_windows_main_visibility(window: &tauri::Window, visible: bool) {
 static OHOS_BACK_INTERCEPT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
+#[tauri::command]
+fn notify_app_foreground(hidden_ms: u64) {
+    if hidden_ms >= 5_000 {
+        let _ = net_pool::evict_pools_on_resume();
+    }
+}
+
 /// 鸿蒙系统边缘返回拦截开关：前端存在子页/弹层/全屏/非首页时拦截并派发 `hg:ohos-back`，
 /// 位于首页根层级且无覆层时置 false，交回鸿蒙系统执行默认退后台。
 #[tauri::command]
@@ -1022,6 +1029,7 @@ pub fn run() {
             api::platform::set_orientation,
             set_immersive,
             sync_ios_layout,
+            notify_app_foreground,
             desktop_portrait::desktop_portrait_enter,
             desktop_portrait::desktop_portrait_capture_dock,
             desktop_portrait::desktop_portrait_exit,

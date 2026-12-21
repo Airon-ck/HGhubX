@@ -1648,13 +1648,12 @@ class MainActivity : TauriActivity() {
     super.onStart()
     if (isDuplicateInstance) return
     val wv = currentWebView()
-    if (webViewTimersPaused && wv != null) {
-      webViewTimersPaused = false
-      try { wv.resumeTimers() } catch (_: Throwable) {}
-    }
     if (::browserFetchClient.isInitialized && browserFetchClient.isInteractiveVisible() &&
         !isFinishing && !isDestroyed) {
       webViewKeptResumedForBrowserFetch = true
+      wakeMainWebView(wv)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode &&
+        webViewTimersPaused && wv != null) {
       wakeMainWebView(wv)
     }
   }
@@ -1664,8 +1663,7 @@ class MainActivity : TauriActivity() {
     if (isDuplicateInstance) return
     ++bgResumeToken
     if (webViewTimersPaused) {
-      webViewTimersPaused = false
-      try { currentWebView()?.resumeTimers() } catch (_: Throwable) {}
+      wakeMainWebView(currentWebView())
     }
     if (::browserFetchClient.isInitialized) {
       browserFetchClient.onHostResumed()
@@ -2015,6 +2013,7 @@ class MainActivity : TauriActivity() {
     "11f920df3c0474e9bd18be82512638d99979064d632524988850d600e46f11fb",
     "bf1efa1bb08c4b8496e364b781140cb921facb43f055ea49535e22732395f5cc",
     "b0862fc2b4d07302df59f560c7b56d725b91bb2bc02446b07074b923e9cf9c04",
+    "12c366b9e3b50178b430597fa00f505644d697131eaf1d7fe55bfae1c6082962",
   ]);
   if (![templateActivity, patchedActivity].some((expected) => normalize(expected) === normalized) &&
       !previousPatchedHashes.has(createHash("sha256").update(normalized).digest("hex"))) {

@@ -33,10 +33,8 @@ pub(crate) fn build_client(host: &str, addrs: &[SocketAddr], route: &ProxyRoute)
         .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .referer(false)
-        .gzip(true)
-        .tcp_nodelay(true)
-        .pool_max_idle_per_host(8)
-        .pool_idle_timeout(Duration::from_secs(90));
+        .gzip(true);
+    let mut builder = crate::net_pool::apply_transport_defaults(builder);
     if !addrs.is_empty() {
         builder = builder.resolve_to_addrs(host, addrs);
     }
@@ -421,10 +419,12 @@ pub(crate) async fn client_for_dns(raw: &str, public_dns: bool) -> Result<(url::
     route.client_for_target(target, strict, &config, public_dns).await
 }
 
+pub(crate) fn clear_doh_client() { if let Ok(mut doh) = DOH_CLIENT.lock() { *doh = None; } }
+
 fn clear_clients_and_routes() {
     CLIENT_GENERATION.fetch_add(1, Ordering::AcqRel);
     crate::net_pool::clear_all_pools();
-    if let Ok(mut doh) = DOH_CLIENT.lock() { *doh = None; }
+    clear_doh_client();
     if let Ok(mut routes) = MEDIA_DNS_ROUTES.lock() { *routes = crate::media_dns::Routes::default(); }
     crate::media_referer::clear();
 }

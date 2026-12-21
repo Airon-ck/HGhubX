@@ -33,7 +33,7 @@
   `ensure_proxy_caches_warm()`、`system_proxy_matcher()`、`system_proxy_route_info()`、
   `system_proxy_fingerprint()`、`gnome_proxy()`、`is_connectish_error()`、`extract_error_host()`、
   `invalidate_host_pin()`、`heal_host_dns()`、`heal_host_for_error()`、`clear_proxy_pools()`、
-  `clear_all_pools()`、`clear_proxy_caches()`；
+  `clear_all_pools()`、`clear_proxy_caches()`、`apply_transport_defaults()`、`evict_if_system_slept()`、`evict_pools_on_resume()`；
   [`src-tauri/src/net/client.rs`](../../src-tauri/src/net/client.rs) 的
   `build_client()`、`ProxyRoute`、`client_for_dns()`、`prefers_public_dns()`、
   `mark_public_dns()`、`refresh_client()`、`refresh_client_if_transport_changed()`、`heal_proxy_transport()`、
@@ -98,7 +98,7 @@
    `api_account_history`。
 2. `with_retry()` 只对逻辑 GET、无 body 的请求重试，最多 3 次；408/425/429/5xx、超时/连接类
    错误可重试，401、404、403、地址策略拒绝和重定向错误一次即终止。重试前自愈按故障范围最小化处理：
-   普通连接/超时/DNS/TLS/`InvalidContentType` 故障（含 `NET_TIMEOUT`/`NET_DNS_*` 哨兵错误）由 `net/edge.rs`、`source/runtime.rs` 与 `media_range.rs` 直接传入当前主机（缺失时回退从错误链提取），经按主机 3 秒节流的 `net_pool::heal_host_for_error()`/`heal_host_dns()` 仅失效该主机的 `DnsPinCache` 与在途 `DNS_FLIGHTS`，不清空全局 `CLIENT_POOL`、`DOH_CLIENT`、`MEDIA_DNS_ROUTES` 或在播 `STREAM_HEADERS_*`；
+   普通连接/超时/DNS/TLS/`InvalidContentType` 故障（含 `NET_TIMEOUT`/`NET_DNS_*` 哨兵错误）由 `net/edge.rs`、`source/runtime.rs` 与 `media_range.rs` 直接传入当前主机（缺失时回退从错误链提取），经按主机 3 秒节流的 `net_pool::heal_host_for_error()`/`heal_host_dns()` 仅失效该主机的 `DnsPinCache` 与在途 `DNS_FLIGHTS`，不清空全局 `MEDIA_DNS_ROUTES`、媒体缓存或在播 `STREAM_HEADERS_*`；若命中连接重置/超时/半开 HTTP/2 断链特征（`is_stale_connection_error()`），同时按 5 秒冷却经 `evict_pooled_clients_only()` + `clear_doh_client()` 驱逐 `CLIENT_POOL` 中的僵尸连接而不推进 `MEDIA_CONFIG_GENERATION`（并同步由 `apply_transport_defaults()` 配置 `tcp_keepalive` 15s/10s×3、`http2_keep_alive_interval` 15s、`http2_keep_alive_timeout` 8s、`pool_idle_timeout` 30s，以及 Android/Linux `tcp_user_timeout` 10s）。此外 `get_or_create_pool()` 入口执行 `evict_if_system_slept()`（检测墙钟相对单调时钟跳变 ≥ 10s 或静默 ≥ 30s），前端 `mediaTransport.ts` 在隐藏 ≥ 5s 切回前台时调用宿主命令 `notify_app_foreground`（iOS `ios_media_session.m` 在 `WillEnterForeground` 同步直调 `evict_pools_on_resume()`），均按 2 秒冷却温和驱逐连接池并保留播放列表/分片/请求头缓存（开启诊断日志时记录 `network.pool_evict`）。
    仅在 `is_proxy_error()` 命中真实代理/隧道/SOCKS 错误（优先检查 `" ← "` 后的错误链，避免 URL 中的 `proxy`/`tunnel` 路径字样误判）时，在 3 秒节流内经 `heal_client()` → `heal_proxy_transport()` 仅清空 `proxy_active` 代理池（`net_pool::clear_proxy_pools()`）、按需重置代理态 `DOH_CLIENT` 并异步离线程刷新代理缓存与媒体作用域，同样保留健康直连池与在播 `STREAM_HEADERS_*`。
 3. `client_for_dns()` 先做零额外域名堆分配的 `parse_target_with_mode()`，在 `Mode::System` 下经 `net_pool::ensure_proxy_caches_warm()`
    对系统代理匹配器与 GNOME `gsettings` 探针做单飞 `spawn_blocking` 预热/stale-while-revalidate 后台刷新（60 秒 TTL，Linux 非 GNOME/GTK 桌面跳过 `gsettings`；
