@@ -762,6 +762,8 @@ jobs:
           if-no-files-found: error
 
   release:
+    outputs:
+      notify_tag: ${{ steps.announcement.outputs.tag }}
     name: Publish GitHub Release
     needs: [preflight, windows, android, macos, linux, ios, harmonyos, sign-desktop-update]
     # iOS 与 HarmonyOS 未签包失败时不阻断其余正式平台，成功时随同一 Release 一并发布
@@ -826,6 +828,22 @@ jobs:
             echo "body_path=" >> "$GITHUB_OUTPUT"
             echo "没有 $F，回退自动生成的说明"
           fi
+      # GITHUB_TOKEN 创建 Release 不会再触发 release.published。覆盖现有版本不重发。
+      - name: 识别首次发布的正式版本
+        id: announcement
+        if: needs.preflight.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.preflight.outputs.release_tag }}
+        run: |
+          status="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")" || status=unknown
+          case "$status" in
+            404) echo "tag=$TAG" >> "$GITHUB_OUTPUT" ;;
+            200) echo "已有 Release，不重复群发" ;;
+            *) echo "::warning::无法确认 Release 是否已存在，跳过自动群发" ;;
+          esac
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ needs.preflight.outputs.release_tag }}
@@ -836,3 +854,15 @@ jobs:
           generate_release_notes: ${{ steps.notes.outputs.body_path == '' }}
           prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
           fail_on_unmatched_files: true
+
+  telegram:
+    needs: release
+    if: >-
+      !cancelled() && github.repository == 'zxsos/HGhubX' &&
+      needs.release.result == 'success' && needs.release.outputs.notify_tag != ''
+    uses: ./.github/workflows/telegram-release.yml
+    with:
+      tag: ${{ needs.release.outputs.notify_tag }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
