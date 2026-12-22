@@ -4,6 +4,7 @@ import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffe
 import { createPortal } from "react-dom";
 import { api, APP_VERSION, fmt, fmtTime, isMobile, platform } from "../../shared/api/api";
 import type { Detail, Post } from "../../shared/api/types";
+import { supportsVideoDownloads } from "../../shared/api/downloads";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
   unwatchedEpisodeCount, unwatchedNewEpisodes, type FavoriteSeriesFilter, type FavoriteWatchFilter,
@@ -41,7 +42,7 @@ import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
-import { ICheck, IChevR, IClock, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
+import { ICheck, IChevR, IClock, IDownload, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
 import { formatI18nList, tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -49,6 +50,7 @@ import { getFullscreenElement } from "../../shared/lib/fullscreen";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { registerOverlayBack } from "../../shared/lib/back";
 
+const DownloadPanel = lazy(() => import("../playback/DownloadPanel"));
 const TvQrSyncModal = lazy(() => import("../settings/TvQrSyncModal"));
 
 const FAVORITE_REFRESH_TOAST_TAG = "favorite-refresh";
@@ -86,6 +88,7 @@ export default function Profile({ wide, active = true }: { wide: boolean; active
 
 function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const updateDescription = useId();
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
   const { blockReason } = useContentPreferences();
   const {
     user, setLoginOpen, logout, favs, favSet, postFavs, favEpCounts,
@@ -2386,6 +2389,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 </span>
               )}
             </div>
+            {supportsVideoDownloads() && (
+              <Button onClick={() => setDownloadsOpen(true)} aria-label={tr("download.manage")} className="ios-icon-button shrink-0">
+                <IDownload size={19} strokeWidth={1.7} />
+              </Button>
+            )}
             {compactDesktop && !user && capabilities.account && (
               <Button onClick={() => setLoginOpen(true)}
                 className="ml-auto inline-flex items-center gap-0.5 h-9 pl-3.5 pr-2.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold shrink-0 pressable">
@@ -3033,6 +3041,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         error={logoutError}
         onConfirm={confirmLogout}
       />
+      {active && downloadsOpen && (
+        <Suspense fallback={null}>
+          <DownloadPanel onClose={() => setDownloadsOpen(false)} />
+        </Suspense>
+      )}
       {isMobile && scanOpen && (
         <Suspense fallback={null}>
           <TvQrSyncModal

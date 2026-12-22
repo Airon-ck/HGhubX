@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICheck, ICompress, IDanmaku, IExpand, IGlobe, ILockF, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICheck, ICompress, IDanmaku, IDownload, IExpand, IGlobe, ILockF, INext, IPauseF, IPip, IPlayF, IPortraitDock, IPortraitDockExit, IRefresh, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
 import type { PlaybackClock } from "./playbackClock";
 import { VideoFitButton } from "./VideoFitButton";
 import type { VideoFit } from "./videoFit";
@@ -73,6 +73,7 @@ type Props = {
   onReplay?: () => void;
   onToggleSwipe?: () => void;
   onToggleQuality?: () => void;
+  onDownload?: () => void;
   onOpenLines?: () => void;
   onOpenShortcuts?: () => void;
   danmakuOn?: boolean;
@@ -207,7 +208,7 @@ export default function PlayerControls({
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("feed.next"), swipeEp = false, preferHevc = false,
   qualityOptions, activeQuality = null, qualityMode, qualityPillLabel, onSelectQuality, quickLines, onMenuOpenChange,
   onToggle, onSeek, onSeekInteraction, onScrubbingChange, onRate, onMute, onVolume, onLock, onTheater, onPortraitDock, onTogglePip, onFullscreen,
-  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, danmakuOn = false, onOpenDanmaku,
+  onNext, onReplay, onToggleSwipe, onToggleQuality, onOpenLines, onOpenShortcuts, onDownload, danmakuOn = false, onOpenDanmaku,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"speed" | "quality" | "line" | null>(null);
   const speedOpen = openMenu === "speed";
@@ -332,6 +333,11 @@ export default function PlayerControls({
             onClick={onOpenDanmaku}
           >
             <IDanmaku size={18} strokeWidth={1.7} />
+          </Button>
+        )}
+        {onDownload && (
+          <Button className="player-control" aria-label={tr("download.video")} data-tooltip={tr("download.video")} onClick={onDownload}>
+            <IDownload size={19} strokeWidth={1.7} />
           </Button>
         )}
         {hasDynamicQualities ? (

@@ -163,6 +163,47 @@ try {
   await filterMenu.waitFor({ state: "detached" });
 
   console.log("PASS: combined watch and release filters stay independent, intersect, and follow new episodes");
+  await context.close();
+  const library = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await library.addInitScript(installFixture, { theme: "dark", titles: ["片库分页"] });
+  await library.addInitScript(() => {
+    const favs = Array.from({ length: 61 }, (_, i) => i + 1);
+    const history = favs.map((id, i) => ({ id, ep: 1, t: i + 1, dur: 90, at: 100 - i }));
+    localStorage.setItem("hghubx_app_v1", JSON.stringify({ favs, history }));
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
+      const value = await invoke(command, args);
+      return command === "api_video" ? { ...value, id: args.id, title: "片库条目 " + args.id } : value;
+    };
+  });
+  const libraryPage = await library.newPage();
+  await libraryPage.route("**/*", route => new URL(route.request().url()).origin === new URL(origin).origin ? route.continue() : route.abort());
+  await libraryPage.goto(new URL("/tests/ui-feedback.html", origin).href, { waitUntil: "networkidle" });
+  const browserList = libraryPage.locator(".ios-page-body");
+  const loadedCount = libraryPage.getByRole("status").filter({ hasText: /61/ });
+  const checkAllEntries = async () => {
+    await loadedCount.waitFor();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (/61\s*\/\s*61/.test(await loadedCount.innerText())) break;
+      const before = await loadedCount.innerText();
+      await browserList.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await libraryPage.waitForFunction(old =>
+        [...document.querySelectorAll(".ios-page-body [role=status]")].some(node =>
+          node.textContent?.includes("61") && node.textContent?.trim() !== old), before, { timeout: 10000 });
+    }
+    assert.match(await loadedCount.innerText(), /61\s*\/\s*61/);
+    await browserList.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await libraryPage.getByRole("button", { name: "片库条目 61", exact: true }).waitFor();
+    await libraryPage.locator("[data-virtualized=true]").waitFor();
+    assert((await browserList.locator(".ios-poster-title").count()) < 61);
+    await browserList.evaluate(el => { el.scrollTop = 0; });
+    await libraryPage.getByRole("button", { name: "片库条目 1", exact: true }).waitFor();
+  };
+  await checkAllEntries();
+  await libraryPage.getByRole("button", { name: "观看历史", exact: true }).click();
+  await checkAllEntries();
+  await library.close();
+  console.log("PASS: favorites and history reach the final partial page with all 61 items through the virtualized grid");
 } catch (error) {
   console.error(error); process.exitCode = 1;
 } finally {

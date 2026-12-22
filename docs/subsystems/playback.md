@@ -5,7 +5,7 @@
 播放子系统负责把 `api_play`/帖子播放接口返回的媒体地址变成一个可播放的
 `<video>`：选择 hls.js 或原生播放、管理播放/暂停意图、HLS 恢复、seek、播放时钟、
 全屏/画中画、观看进度和本地媒体传输。它同时服务首页/列表里的 Feed 播放器和图文详情的
-内嵌 `Player`。
+内嵌 `Player`。标准版宿主还提供 macOS 单集下载，播放状态与下载队列独立。
 
 不在这里负责：详情和标签门的请求策略（见 [feed-and-detail.md](feed-and-detail.md)）、
 上游线路选择与凭据（见 [upstream-lines.md](upstream-lines.md)）、网络代理与媒体字节
@@ -206,6 +206,13 @@
   原生错误码 2 或 4 自动重新解析一次（见 [Feed 与详情](feed-and-detail.md)）；仍失败时按原有顺序尝试降清晰度
   或显示错误。图文内嵌播放器和 TV 保留自身的错误恢复入口。
 
+## macOS 单集下载
+
+- 播放器的下载按钮使用当前视频、集数和清晰度，个人中心入口用于管理已有任务。[下载面板](../../src/features/playback/DownloadPanel.tsx) 通过 [IPC 客户端](../../src/shared/api/downloads.ts) 调用 `download_list`、`download_add` 和 `download_action`。源声明的清晰度按档位 ID 匹配，HLS 主清单按指定高度匹配。档位失效时提示重新选择。
+- [下载后端](../../src-tauri/src/downloads.rs) 在应用数据目录的 `downloads-v3` 保存队列和临时分片。队列按视频源、账号和线路隔离。运行中的任务还会校验会话代次和网络配置，恢复任务时重新解析地址并校验已完成分片。
+- 下载支持普通点播 HLS 和 MP4。HLS 合并依赖 macOS 包内的通用架构 FFmpeg 和系统 `sandbox-exec`，保存位置由原生对话框选取，文件定位依赖 Finder。发布前验证 MP4 完整性，保存过程中保护目标位置的已有文件。Rust 命令、合并资源和前端入口均按 macOS 宿主启用。
+- Rust 返回语义键或带参数的 i18n 信封，界面按当前语言渲染任务状态和错误。旧队列结构仍可读。已收录的静态旧文案可按基准文案回查，旧记录中已经代入参数的文案保留到任务再次更新。
+
 ## 播放诊断
 
 - 「设置 → 诊断与日志 → 播放诊断日志」是统一入口。一次导出保留启用期间的源调用和取页阶段（见 [视频源插件](source-plugins.md)）、媒体代理结果、播放器开始加载、首帧数据、起播、缓冲和恢复事件。取页耗时与首帧／起播耗时分开，诊断不额外发起请求、不改变任何失败恢复。
@@ -225,12 +232,15 @@ pnpm test:ui-resilience
 node scripts/test-ios-native-media.mjs
 node scripts/test-mobile-orientation.mjs
 cargo test --manifest-path src-tauri/Cargo.toml --lib
+node scripts/test-video-download.mjs
+node scripts/test-video-download.mjs --ui
 ```
 
 `pnpm test:playback-lock`（[`scripts/test-playback-lock.mjs`](../../scripts/test-playback-lock.mjs)）用于回归验证 `PlaybackLock` 的 `nudge` 计时（含高频重渲染与动态切换 `hideUnlockUntilTapped`）、桌面 2.2 秒视觉隐藏后 `Tab` 焦点可达与不困焦、盲点防误触与遮罩拖出/快速 `Tab` 放行、`Space`/`Enter` 解锁、悬停/聚焦分离及 `active=false` 下的 `inert` 重置。
 `pnpm test:playback` 使用本地 HLS fixture，需要 FFmpeg 和 Chromium；它不能替代
 iOS WKWebView、Android WebView、Linux GStreamer 的实机矩阵。`test:ios-native-media`
 检查前端传输契约，不证明真机 AVFoundation 已通过。上述命令是验证入口，不代表本轮已经运行。
+下载回归使用本地 HTTP 媒体和真实 Rust 后端。`--ui` 使用 Chromium 与模拟 IPC，覆盖队列交互、错误字串解码及官方语言切换。Finder 和系统保存对话框可在使用隔离数据的调试包中验收。
 现有 [`gesture` 场景](../../scripts/test-playback.mjs) 通过 Chromium 触摸输入检查单击延迟 `DOUBLE_TAP_MS` 后切换清屏、双击期间无 HUD 闪烁且切换播放、全屏直达长按 280ms 零位移进入 2×、
 横向为主的斜滑加档与反向降档、顶部 36% 锁定区与单手相对上滑 ≥64px 待锁及向下回拉取消、以及在锁定态松手才锁定。
 `fullscreen-identity` 属于标准版 CI 核心分片：从第 2 条视频验证手动全屏前的过时滚动偏移、

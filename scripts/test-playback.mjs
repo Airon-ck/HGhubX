@@ -17,7 +17,7 @@ const scriptScenarios = {
   tv: { script: "test-tv-remote.mjs", timeout: 480000, metrics: { transport: "mock Tauri IPC; actual TV bootstrap, worker, library and player" } },
   "post-flicker": { script: "test-post-flicker.mjs", timeout: 240000, metrics: { transport: "mock Tauri IPC; real PostDetail/AppProvider/Player; local HLS fixture" } },
 };
-const ALL_SCENARIOS = ["seek", "legacy", "lifecycle", "gesture", "fullscreen-identity", "proxy", "portrait-fit", "episode-toast", "ambient", "balance-volume", "super-resolution", "super-resolution-2x", "super-resolution-cas", "super-resolution-detail", "super-resolution-detail-balanced", "super-resolution-detail-strong", "super-resolution-detail-ai", "ios-native", "recovery", "review", "tv", "post-flicker"];
+const ALL_SCENARIOS = ["quality", "seek", "legacy", "lifecycle", "gesture", "fullscreen-identity", "proxy", "portrait-fit", "episode-toast", "ambient", "balance-volume", "super-resolution", "super-resolution-2x", "super-resolution-cas", "super-resolution-detail", "super-resolution-detail-balanced", "super-resolution-detail-strong", "super-resolution-detail-ai", "ios-native", "recovery", "review", "tv", "post-flicker"];
 const { values: args } = parseArgs({ options: {
   "media-dir": { type: "string" }, output: { type: "string" }, "browser-executable": { type: "string" },
   scenarios: { type: "string", default: "seek,legacy,lifecycle,gesture,proxy,portrait-fit" }, help: { type: "boolean" },
@@ -43,9 +43,10 @@ const fixtureMediaUrl = raw => {
   return fixtureMediaOrigins.has(url.origin) ? new URL(`${url.pathname}${url.search}`, report.media).href : raw;
 };
 
-async function serveMedia(dir) {
+async function serveMedia(dir, quality = false) {
   const manifest = await readFile(join(dir, "list.m3u8"), "utf8");
   assert(manifest.startsWith("#EXTM3U") && manifest.includes("#EXT-X-ENDLIST"), "Expected a local VOD HLS fixture");
+  const highManifest = quality ? await readFile(join(dir, "high.m3u8"), "utf8") : "";
   const server = createHttpServer(async (req, res) => {
     const started = performance.now(), request = ++nextRequest;
     const url = new URL(req.url, "http://localhost");
@@ -53,13 +54,24 @@ async function serveMedia(dir) {
     res.on("close", () => jsonl(join(output, "media-server.jsonl"), { request, route: url.pathname, fragment, status, bytes, elapsed_ms: Math.round(performance.now() - started), aborted: !res.writableFinished }));
     try {
       let body, kind;
-      if (url.pathname === "/hls") {
-        body = Buffer.from(manifest.split("\n").map(line => !line || line.startsWith("#") ? line :
+      const target = url.searchParams.has("u") ? basename(new URL(url.searchParams.get("u")).pathname) : "list.m3u8";
+      if (quality && target === "hevc-fallback.m3u8") {
+        status = 403;
+        res.writeHead(status, { "Access-Control-Allow-Origin": "*" }); res.end();
+        return;
+      }
+      if (url.pathname === "/hls" && (!quality || target !== "master.m3u8") || url.pathname === "/seg" && quality && ["list.m3u8", "high.m3u8"].includes(target)) {
+        const playlist = target === "high.m3u8" ? highManifest : manifest;
+        body = Buffer.from(playlist.split("\n").map(line => !line || line.startsWith("#") ? line :
           `http://hg.localhost/seg?u=${encodeURIComponent(`https://media.fixture.invalid/${line.trim()}`)}`).join("\n"));
         kind = "application/vnd.apple.mpegurl";
+      } else if (url.pathname === "/hls" && quality && target === "master.m3u8") {
+        const variant = name => `http://hg.localhost/seg?u=${encodeURIComponent(`https://media.fixture.invalid/${name}`)}`;
+        body = Buffer.from(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=550000,RESOLUTION=320x180,CODECS="avc1.42c00c,mp4a.40.2"\n${variant("list.m3u8")}\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=848x480,CODECS="avc1.42c01e,mp4a.40.2"\n${variant("high.m3u8")}\n`);
+        kind = "application/vnd.apple.mpegurl";
       } else if (url.pathname === "/seg") {
-        fragment = basename(new URL(url.searchParams.get("u")).pathname);
-        assert(/^seg\d+\.ts$/.test(fragment), "Unexpected fixture segment");
+        fragment = target;
+        assert((quality ? /^(hi)?seg\d+\.ts$/ : /^seg\d+\.ts$/).test(fragment), "Unexpected fixture segment");
         await new Promise(done => setTimeout(done, 120));
         body = await readFile(join(dir, fragment)); kind = "video/mp2t";
       } else { status = 404; body = Buffer.from("not found"); kind = "text/plain"; }
@@ -77,7 +89,7 @@ async function serveMedia(dir) {
 
 const getLogs = page => page.evaluate(async () => { await window.playerSeekFixture.flushLogs(); return window.playerSeekFixture.logs; });
 // 本地 VOD HLS fixture：testsrc2 + 正弦音轨。size 决定横屏（320x180）或竖屏（360x640）源。
-const generateHlsFixture = (dir, size) => execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=15`, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "90", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, "seg%03d.ts"), join(dir, "list.m3u8")], { timeout: 60000, stdio: "pipe" });
+const generateHlsFixture = (dir, size, high = false) => execFileSync(process.env.FFMPEG_PATH || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `testsrc2=size=${size}:rate=15`, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "90", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", "-hls_segment_filename", join(dir, high ? "hiseg%03d.ts" : "seg%03d.ts"), join(dir, high ? "high.m3u8" : "list.m3u8")], { timeout: 60000, stdio: "pipe" });
 // Two steady tones about 36 dB apart: the audio graph must bring both to the same output RMS.
 function balanceFixtureWav(seconds = 24, sampleRate = 22050) {
   const frames = sampleRate * seconds;
@@ -107,6 +119,47 @@ async function clickProgress(page, fraction) {
 async function loadPlayer(page, legacy = false, extra = "") {
   await page.goto(`${report.ui}/tests/player-seek.html?diagnostics=1&proxy=${encodeURIComponent(report.media)}${legacy ? "&legacy=1" : ""}${extra}`);
   await page.waitForFunction(() => document.querySelector("video")?.currentTime > 1);
+}
+async function qualityChecks(page) {
+  await page.addInitScript(() => localStorage.setItem("hghubx_app_v1", JSON.stringify({ swipeEp: true, preferHevc: false })));
+  await loadPlayer(page, false, "&quality=1&swipe-ep=1");
+  const video = page.locator("video");
+  const menu = page.locator(".player-quality-btn[aria-haspopup=menu]");
+  const select = async (label) => {
+    await page.mouse.move(400, 350);
+    await menu.click();
+    await page.getByRole("menuitemradio", { name: label }).click();
+  };
+  await page.mouse.move(400, 350);
+  await page.getByRole("button", { name: "倍速", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "1.25x", exact: true }).click();
+  await page.getByRole("button", { name: "暂停", exact: true }).click();
+  await video.evaluate(v => { v.currentTime = 12; });
+  await page.waitForFunction(() => {
+    const video = document.querySelector("video");
+    return video && !video.seeking && Math.abs(video.currentTime - 12) < 0.3;
+  });
+  const fit = page.locator(".player-fit-btn");
+  const expectFit = expected => page.waitForFunction(value => getComputedStyle(document.querySelector("video")).objectFit === value, expected);
+  await expectFit("contain");
+  await fit.click();
+  await expectFit("cover");
+  await select(/480p/i);
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().manualLevel === 1);
+  assert.deepEqual(await video.evaluate(v => [v.paused, v.playbackRate]), [true, 1.25]);
+  assert(Math.abs(await video.evaluate(v => v.currentTime) - 12) < 0.3);
+  await select(/自动/);
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().manualLevel === -1);
+  await select(/480p/i);
+  await page.getByRole("button", { name: "下一集 ↓", exact: true }).click();
+  await page.getByText(/第\s*2\s*\//).first().waitFor();
+  await page.waitForFunction(() => window.playerSeekFixture.engineState().manualLevel === 1);
+  await expectFit("cover");
+  await fit.click();
+  await expectFit("fill");
+  await fit.click();
+  await expectFit("contain");
+  return { fit_preserved: true, auto_and_manual: true, position_rate_and_pause_preserved: true, next_episode_respects_locked_quality: true };
 }
 async function balanceVolumeChecks(page) {
   // The fixture is seeded with balanceVolume enabled. The first gesture resumes
@@ -1645,11 +1698,11 @@ try {
     let mediaDir = args["media-dir"] && resolve(args["media-dir"]);
     if (!mediaDir) {
       temporaryMedia = await mkdtemp(join(tmpdir(), "hghubx-playback-")); mediaDir = temporaryMedia;
-      try { generateHlsFixture(mediaDir, "320x180"); } catch { throw new Error("Cannot generate HLS fixture: install FFmpeg (libx264/AAC), set FFMPEG_PATH, or pass --media-dir DIR"); }
+      try { generateHlsFixture(mediaDir, "320x180"); if (scenarios.includes("quality")) generateHlsFixture(mediaDir, "848x480", true); } catch { throw new Error("Cannot generate HLS fixture: install FFmpeg (libx264/AAC), set FFMPEG_PATH, or pass --media-dir DIR"); }
     }
     vite = await createViteServer({ root, server: { host: "127.0.0.1", port: await allocLoopbackPort(), strictPort: false, hmr: false, open: false } });
     await vite.listen(); report.ui = `http://127.0.0.1:${vite.httpServer.address().port}`;
-    media = await serveMedia(mediaDir); report.media = `http://127.0.0.1:${media.address().port}`;
+    media = await serveMedia(mediaDir, scenarios.includes("quality")); report.media = `http://127.0.0.1:${media.address().port}`;
     if (scenarios.includes("portrait-fit") || scenarios.includes("ambient")) {
       temporaryPortraitMedia = await mkdtemp(join(tmpdir(), "hghubx-playback-portrait-"));
       try { generateHlsFixture(temporaryPortraitMedia, "360x640"); } catch { throw new Error("Cannot generate portrait HLS fixture: install FFmpeg (libx264/AAC) or set FFMPEG_PATH"); }
@@ -1766,7 +1819,7 @@ try {
     const result = { name, status: "running", started: new Date().toISOString() }; report.cases.push(result);
     let deadline;
     try {
-      const action = name === "recovery" ? explicitRecoveryCheck(page) : name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "fullscreen-identity" ? fullscreenIdentityCheck(page) : name === "portrait-fit" ? portraitFitChecks(page, dir) : name === "episode-toast" ? episodeToastChecks(page, dir) : name === "ambient" ? ambientGlowChecks(page) : name === "balance-volume" ? balanceVolumeChecks(page) : name === "super-resolution" ? superResolutionChecks(page, dir) : name === "super-resolution-2x" ? superResolutionQualityChecks(page, dir, "fsr") : name === "super-resolution-cas" ? superResolutionQualityChecks(page, dir, "cas") : name === "super-resolution-detail" ? superResolutionQualityChecks(page, dir, "detail") : name === "super-resolution-detail-balanced" ? superResolutionQualityChecks(page, dir, "detail", 1.5, 0.2) : name === "super-resolution-detail-strong" ? superResolutionQualityChecks(page, dir, "detail", 2, 0.4) : name === "super-resolution-detail-ai" ? superResolutionQualityChecks(page, dir, "detail", 1.5, 0.3, 0.2, 0.03, 1) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : lifecycleCheck(page);
+      const action = name === "quality" ? qualityChecks(page) : name === "recovery" ? explicitRecoveryCheck(page) : name === "proxy" ? proxyRecoveryCheck(page) : name === "gesture" ? gestureChecks(page) : name === "fullscreen-identity" ? fullscreenIdentityCheck(page) : name === "portrait-fit" ? portraitFitChecks(page, dir) : name === "episode-toast" ? episodeToastChecks(page, dir) : name === "ambient" ? ambientGlowChecks(page) : name === "balance-volume" ? balanceVolumeChecks(page) : name === "super-resolution" ? superResolutionChecks(page, dir) : name === "super-resolution-2x" ? superResolutionQualityChecks(page, dir, "fsr") : name === "super-resolution-cas" ? superResolutionQualityChecks(page, dir, "cas") : name === "super-resolution-detail" ? superResolutionQualityChecks(page, dir, "detail") : name === "super-resolution-detail-balanced" ? superResolutionQualityChecks(page, dir, "detail", 1.5, 0.2) : name === "super-resolution-detail-strong" ? superResolutionQualityChecks(page, dir, "detail", 2, 0.4) : name === "super-resolution-detail-ai" ? superResolutionQualityChecks(page, dir, "detail", 1.5, 0.3, 0.2, 0.03, 1) : name === "seek" || name === "legacy" ? seekChecks(page, name === "legacy") : lifecycleCheck(page);
       result.metrics = await Promise.race([action, new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error("Scenario exceeded 45 seconds")), 45000); })]);
       assert.deepEqual(pageErrors, [], "Browser script errors");
       assert.deepEqual(externalRequests, [], "Unexpected external network requests");
