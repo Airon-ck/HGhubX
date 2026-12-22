@@ -224,7 +224,8 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
   const followVersion = useRef(0);
   const forceWorksRef = useRef(false);
   // Server list sorts (catalog.sorts): when the source declares them, the
-  // profile offers them next to the local metric menu (TagPage pattern).
+  // profile sort menu shows them instead of the local metric sorts
+  // (Category/TagPage pattern: one menu, never both).
   const listSorts = useMemo<ServerSortOption[]>(
     () => (activeSource?.catalog?.sorts ?? []).map((sort) => resolveCatalogSortTab(sort, tr)).filter((tab) => tab.key),
     [activeSource?.catalog?.sorts, locale],
@@ -394,7 +395,7 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
     setOrderSort(value);
     setMetricVisible(20);
     // The full-list snapshot was fetched in the old server order; drop it and
-    // fall back to the server order (the local metric menu stays available).
+    // fall back to the server order.
     metricSequence.current++;
     metricLoadingRef.current = false;
     metricLoaded.current = false;
@@ -483,11 +484,12 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
       {profile?.sign && <details className="group mt-3 text-[13px] text-mut"><summary className="cursor-pointer min-h-11 flex items-center gap-2 text-on">{tr("account.creatorBio")}<IChevronDown size={16} className="group-open:rotate-180" /></summary><p className="select-text leading-relaxed whitespace-pre-wrap break-words">{profile.sign}</p></details>}
       <div className="mt-4 mb-2.5 flex items-center gap-2">
         <WorkStatusMenu total={worksTotal} status={workStatus} counts={statusCounts} onChange={changeWorkStatus} />
-        {hasListSorts && (
-          <VideoSortMenu className="ml-auto" value="default" direction="desc" onChange={() => {}}
+        {hasListSorts ? (
+          <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort}
             serverOptions={listSorts} serverValue={effectiveOrderSort} onServerChange={changeOrderSort} />
+        ) : (
+          <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort} />
         )}
-        <VideoSortMenu className={hasListSorts ? "" : "ml-auto"} value={metricSort} direction={metricDirection} onChange={changeMetricSort} />
       </div>
       {worksLoading && !works.length ? <PosterGridSkeleton count={wide ? 10 : 6} wide={wide} />
         : worksError && !works.length ? (
