@@ -256,6 +256,7 @@
 | 2026-12-21 | 专题详情与标签详情排序落点不一致 | 专题详情排序胶囊挤在标题栏截断标题、右上角多搜索图标，且无「视频 N」行与连载/完结筛选；标签/作者页排序都在正文视频行 | `TopicPage` 沿频道页派把 `catalog.sorts` 胶囊与 `InplaceSearch` 放在标题栏，未复用标签页的 `TagStatusMenu` 全量筛选口径 | 专题详情与标签详情对齐：标题栏只留置顶，正文加「视频 N ⌄」行、排序胶囊在右；选连载/完结照标签页全量抓取（100/页×最多 30 页）本地筛选、计数全量后显示、筛选态切排序重跑全量 | [`src/features/discover/Discover.tsx`](../src/features/discover/Discover.tsx)、[`docs/subsystems/feed-and-detail.md`](subsystems/feed-and-detail.md)（常驻回归待核实） |
 | 2026-12-22 | iOS 深色对比度 | 当前源名称融入浅色选中行，状态栏时间和信号在深底上仍为黑色 | 选中背景依赖主色透明混合，且系统栏主题同步遗漏 iOS | 选中态使用成对的容器和前景色；状态栏单独跟随实际背景，不覆盖系统主题 | [SourceQuickSwitcher.tsx](../src/features/settings/SourceQuickSwitcher.tsx)、[ios_status_bar.m](../src-tauri/src/ios_status_bar.m)（真机及常驻回归待核实） |
 | 2026-12-22 | 标准版切集标题 | 切集后播放页仍显示作品名 | 播放层只读取作品标题，未取当前分集名 | 按 `ep_num` 匹配当前集，播放层和系统媒体会话共用有效集名，不覆盖作品元数据 | [useFeedMediaLoader.ts](../src/features/feed/useFeedMediaLoader.ts)（常驻回归待核实） |
+| 2026-12-22 | 同源季序 | 一季结束后要重新搜索，同名作品还可能属于不同系列 | 播放只认识单个作品的集表，标题无法唯一标识系列 | 优先按同源组号匹配，弱候选需确认，重号和断档不推荐下一季 | [seasonMatch](../src/shared/model/seasonMatch.ts)（常驻回归待核实） |
 
 新回归的追加方式：
 

@@ -1,5 +1,6 @@
 import { memo, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
 import { Button } from "../../shared/ui/ios/controls";
+import { PreferenceStorageNotice } from "../../shared/ui/PreferenceStorageNotice";
 import { Loader } from "../../shared/ui/ios/effects";
 import { fmt } from "../../shared/api/api";
 import type { Post } from "../../shared/api/types";
@@ -30,6 +31,20 @@ function MobileTagHint() {
     <span>{tr("feed.tapToBrowseHoldToBlock")}</span>
     <Button type="button" className="current-video-tags-hint-dismiss"
       aria-label={tr("feed.dismissTagActionHint")} onClick={tagHint.dismiss}>{tr("feed.dontShowAgain")}</Button>
+  </div>;
+}
+
+export function FeedSkippingBlocked({ active }: { active: boolean }) {
+  return <div className="absolute inset-0 bg-black flex items-center justify-center" inert={!active || undefined} aria-hidden={!active || undefined}>
+    {active && <Loader className="w-9 h-9 spinner" label={tr("feed.skippingBlockedItem")} />}
+  </div>;
+}
+
+export function FeedEmpty({ active, onBack }: { active: boolean; onBack?: () => void }) {
+  return <div className="absolute inset-0 bg-black flex flex-col items-center justify-center gap-3" inert={!active || undefined} aria-hidden={!active || undefined}>
+    <span className="text-[14px] text-white/70">{tr("feed.noPlayableItemsInCurrentList")}</span>
+    <PreferenceStorageNotice className="mx-4 max-w-sm" />
+    {onBack && <Button onClick={onBack} className="min-h-11 rounded-full bg-white/10 px-5 text-white">{tr("common.back")}</Button>}
   </div>;
 }
 

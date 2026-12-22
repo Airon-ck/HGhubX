@@ -581,6 +581,9 @@ export interface SourceAuthor {
   followers?: number;
 }
 export interface SourceVideoCard {
+  /** Stable series identifier within this source; preserve large IDs as strings. */
+  series_id?: string;
+  season?: number;
   id: SourceId;
   /** 可选内容类型：缺省为 `"video"`；设为 `"post"` 时须同时开启 `capabilities.posts: true` 并实现 `post({ id })`。在搜索与列表（频道、专题、标签、关注、作者作品、相关推荐）中会渲染为帖子卡片并直接打开图文详情，按 `kind:id` 独立去重且不会混入视频滑动 Feed；竖屏全屏 `home()` 会自动跳过 `"post"` 条目。 */
   kind?: "video" | "post";
@@ -608,6 +611,10 @@ export interface SourceVideoCard {
 }
 export interface SourceEpisode { ep_num: number; title: string; duration: number; status: number }
 export interface SourceVideoDetail {
+  /** Stable series identifier within this source; preserve large IDs as strings. */
+  series_id?: string;
+  season?: number;
+  seasons?: SourceVideoCard[];
   id: SourceId;
   title: string;
   description: string;

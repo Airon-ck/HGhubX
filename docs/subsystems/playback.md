@@ -92,6 +92,10 @@
    标准版 `Feed` 与 TV 版 `PlayerPage` 仅在 `active && !paused && !document.hidden` 且当前活跃 `<video>` 已平稳缓冲（`readyState >= 3` 且前向缓冲 `>= 4s` 或已缓冲至片尾）时触发预热：以 `effectiveEpisodeEnd()`（启用片尾跳过且总时长大于 `skipIntroSecs + skipOutroSecs + 15` 时取 `duration - skipOutroSecs`）为结尾基准，当前集剩余时间进入 `min(20s, effectiveEnd * 0.5)` 窗口且下一集地址未过 `180s` 有效期时预热下一集；下一部视频需同时满足播放进度与前台连续播放时长达到阈值（桌面/Android/HarmonyOS 5 秒、iOS 8 秒，防止快速连滑或历史续播瞬间触发无效清单/密钥/分片拉取与 `ArrayBuffer` 分配），
    按 `episodes[curEpIndex + 1]` 顺序取已预取的下一集播放地址（经 `resolvePreferredStreamUrl` 匹配当前生效画质偏好/手动档位）。针对本地 `/hls`：主清单结合 `parsePreferredQualityHeight(selectedQualityId)` 优先锁定用户所选清晰度档位（未锁定时回退视口分辨率与码率）并同步解析与该变体 `AUDIO` 组匹配的 `#EXT-X-MEDIA:TYPE=AUDIO` 独立音轨子清单，子清单按下一集 `skipIntroSecs` 跳过片头后定位目标分片并并发拉取其有效非 `NONE` `#EXT-X-KEY`、非 `BYTERANGE` `#EXT-X-MAP` 与连续最多 2 个非字节范围分片，将字节提前写入 Rust 侧 `PL_CACHE` / `KEY_CACHE` / `SEG_CACHE`；针对直通 `/seg` 的 MP4：附带 `Range: bytes=0-524287` 与 `&preheat=1` 预热首段 512 KiB 写入 Rust `RANGE_CACHE`（仅请求 `${LOCAL}/hls?` 与 `${LOCAL}/seg?` 本地路由，遵守 `connect-src` CSP，不直连 `127.0.0.1` 回环；预热失败直接返回 `204` 且不落回整包下载）；同 key 在途请求由 `segment.rs` / `media_range.rs` 的 `coalesce` 共享，不额外创建第二个 `<video>` 解码器，按作用域/代次/URL/片头偏移/锁定清晰度去重，并在切集、失活、暂停、切后台（`visibilitychange`）、切线或改代理时通过 `AbortController` 取消在途预热，预热失败静默吞掉不影响当前播放。
 
+### 切季与续播
+
+选季使用目标作品自身的详情、播放地址和历史，不继承前一季的集号或秒数。标准版替换当前播放路由；TV 播放切季同时替换下层详情，返回时落到所选季。[TV 续播](../../src/tv/player/content.ts)在目标集表加载后解析。仅当前季号明确且唯一、下一季连续且唯一时，末集结束提供下一季按钮；不自动跨季播放，不以搜索排名猜季序。
+
 ## 状态转换
 
 - `src` 变化：清理旧 HLS/原生连接 → 清空尺寸和错误 → `waiting` →

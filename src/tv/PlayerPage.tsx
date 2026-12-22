@@ -34,12 +34,13 @@ import type { TvContent, TvProgress } from "./model";
 import { focusElement, registerModalElement, useRemoteScope } from "./remote";
 import { TvModal, useTvLanCookieSync } from "./ui";
 import { usePlaybackPreferences } from "./preferences";
-import { detailContent, failureMessage, playStreams, postParts, videoParts, type TvPart, type TvStreams } from "./player/content";
+import { detailContent, failureMessage, playStreams, postParts, resolveTvResume, videoParts, type TvPart, type TvStreams } from "./player/content";
 import { isDemoOfflineSource } from "../shared/lib/demoSource";
 import { formatTvDisplayError, useTvAutoRetryOnCookies, type TvDisplayError } from "./siteAccessError";
 import TvErrorBoundary from "./TvErrorBoundary";
 import TvHandoffModal from "./TvHandoffModal";
-import { useTvActions, useTvSource } from "./TvProvider";
+import { useTvActions, useTvLibraryEntry, useTvSource } from "./TvProvider";
+import { seasonContent, seasonLabel, TvSeasonModal, useTvSeasons } from "./TvSeasons";
 import "./player/player.css";
 
 type Quality = "main" | "hevc";
@@ -47,7 +48,7 @@ type Props = {
   content: TvContent;
   sourceKey: string;
   preferDirect?: boolean;
-  part: string;
+  part: string | null;
   resumeSeconds?: number;
   favorite: boolean;
   rate?: number;
@@ -58,14 +59,15 @@ type Props = {
   onFavorite: (content: TvContent) => void | Promise<void>;
   onProgress: (progress: TvProgress, options?: { flushPeer?: boolean }) => void | Promise<void>;
   onBack: () => void;
+  onSeason?: (content: TvContent) => void;
   onMetadata?: (content: TvContent) => void;
   onPartChange?: (part: string) => void;
   onPreferencesChange?: (preferences: { rate: number; quality: Quality }) => void | Promise<void>;
 };
 
 type TvPreparedStreams = TvStreams & { qualities?: PlayQuality[]; danmaku?: PlayDanmakuSource };
-type Prepared = { request: string; content: TvContent; parts: TvPart[]; streams: TvPreparedStreams; serial: number; transportEpoch: number };
-type CachedVideoDetail = { scope: string; attempt: number; transportEpoch: number; content: TvContent; parts: TvPart[] };
+type Prepared = { request: string; content: TvContent; parts: TvPart[]; streams: TvPreparedStreams; serial: number; transportEpoch: number; detail?: Detail };
+type CachedVideoDetail = { scope: string; attempt: number; transportEpoch: number; content: TvContent; parts: TvPart[]; detail: Detail };
 type Clock = { key: string; content: TvContent; part: string; seconds: number; duration: number; ready: boolean };
 
 function extractTvStreams(info: PlayInfo, expectedId: number, expectedPart: string): TvPreparedStreams {
@@ -241,6 +243,7 @@ export default function PlayerPage({
   onFavorite,
   onProgress,
   onBack,
+  onSeason,
   onMetadata,
   onPartChange,
   onPreferencesChange,
@@ -252,7 +255,8 @@ export default function PlayerPage({
   const { pictureEnhancement } = usePlaybackPreferences();
   const key = `${content.kind}:${content.id}`;
   const [videoFit, setVideoFit] = useVideoFit(`${sourceKey}:${key}`);
-  const [part, setPart] = useState(initialPart);
+  const [part, setPart] = useState(initialPart ?? "");
+  const seasonProgress = useTvLibraryEntry(part ? null : key)?.progress;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [denied, setDenied] = useState<{ request: string; content: TvContent } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -270,7 +274,8 @@ export default function PlayerPage({
   const [seek, setSeek] = useState<number | null>(null);
   const [progressFocused, setProgressFocused] = useState(false);
   const [seekHintDismissed, setSeekHintDismissed] = useState(false);
-  const [modal, setModal] = useState<"parts" | "options" | "ended" | "handoff" | "danmaku" | null>(null);
+  const [modal, setModal] = useState<"parts" | "seasons" | "options" | "ended" | "handoff" | "danmaku" | null>(null);
+  const resumeAfterSeasons = useRef(false);
   const [rate, setRate] = useState(initialRate);
   const [quality, setQuality] = useState<Quality>(initialQuality);
   const [selectedQualityId, setSelectedQualityId] = useState<string | null>(null);
@@ -290,7 +295,7 @@ export default function PlayerPage({
   const outroSkippedSession = useRef("");
   const pendingNotice = useRef("");
   const pendingRestore = useRef(finiteSeconds(resumeSeconds));
-  const clock = useRef<Clock>({ key, content, part: initialPart, seconds: finiteSeconds(resumeSeconds), duration: 0, ready: false });
+  const clock = useRef<Clock>({ key, content, part, seconds: finiteSeconds(resumeSeconds), duration: 0, ready: false });
   const playbackClockRef = useRef<PlaybackClock | null>(null);
   if (!playbackClockRef.current) {
     const initialClock = createPlaybackClock();
@@ -476,6 +481,7 @@ export default function PlayerPage({
       let resolved: TvContent;
       let parts: TvPart[];
       let streams: TvPreparedStreams;
+      let detail: Detail | undefined;
       if (content.kind === "video") {
         const detailScope = `${sourceKey}:${key}:${preferences.revision}`;
         const cachedDetail = loadedDetailRef.current;
@@ -488,6 +494,7 @@ export default function PlayerPage({
         ) {
           resolved = cachedDetail.content;
           parts = cachedDetail.parts;
+          detail = cachedDetail.detail;
           if (preferences.blockReason(resolved.tags)) {
             setDenied({ request, content: resolved }); setWaiting(false); return;
           }
@@ -500,8 +507,18 @@ export default function PlayerPage({
           if (preferences.blockReason(resolved.tags)) {
             setDenied({ request, content: resolved }); setWaiting(false); return;
           }
-          parts = videoParts(value as Detail);
-          loadedDetailRef.current = { scope: detailScope, attempt, transportEpoch: transport, content: resolved, parts };
+          detail = value;
+          parts = videoParts(value);
+          loadedDetailRef.current = { scope: detailScope, attempt, transportEpoch: transport, content: resolved, parts, detail };
+          if (!part && parts.length) {
+            // Re-enter with a real part in the request key, reusing the validated detail.
+            const target = resolveTvResume(parts, key, seasonProgress);
+            const seconds = finiteSeconds(target.resumeSeconds);
+            clock.current = { key, content: resolved, part: target.firstPart, seconds, duration: 0, ready: false };
+            playbackClock.publish(seconds);
+            setPart(target.firstPart);
+            return;
+          }
           if (!parts.some(candidate => candidate.id === part)) throw new Error(tr("tv.thisEpisodeIsNoLongerAvailable"));
         }
         const cacheKey = `${sourceKey}:${key}:${preferences.revision}:${part}`;
@@ -526,7 +543,7 @@ export default function PlayerPage({
       }
       if (!current() || preferences.blockReason(resolved.tags)) return;
       clock.current.content = resolved;
-      setPrepared({ request, content: resolved, parts, streams, serial: ++serial.current, transportEpoch: transport });
+      setPrepared({ request, content: resolved, parts, detail, streams, serial: ++serial.current, transportEpoch: transport });
     })().catch(cause => {
       if (current()) {
         const error = formatTvDisplayError(cause, N_("tv.failedToLoadStreamUrlPlease"));
@@ -869,6 +886,17 @@ export default function PlayerPage({
 
   const partLabel = loaded?.parts.find(candidate => candidate.id === part)?.label || (content.kind === "post" ? tr("posts.videoParts") : tr("common.ep", part));
   const nextExists = loaded ? loaded.parts.findIndex(candidate => candidate.id === part) < loaded.parts.length - 1 : false;
+  const seasonDetail = !blocked && onSeason ? loaded?.detail : undefined;
+  const series = useTvSeasons(seasonDetail, sourceKey, foreground && (modal === "seasons" || (!nextExists && modal === "ended")), modal === "seasons");
+  const nextSeason = !nextExists && seasonDetail ? series.next : undefined;
+  const changeSeason = (target: TvContent) => {
+    if (!onSeason || !currentSession(session) || target.id === content.id || preferences.blockReason(target.tags)) return;
+    clearSeekTimer();
+    persist(true);
+    wanted.current = false;
+    video.current?.pause();
+    onSeason(target);
+  };
   const hasDynamicQualities = qualityPlan.mode === "declared" || qualityPlan.mode === "hls";
   const hevcActive = Boolean(!hasDynamicQualities && loaded?.streams.hevc && quality === "hevc");
   const qualityBadgeLabel = hasDynamicQualities ? (qualityPlan.active?.label || "") : (hevcActive ? "HEVC" : "");
@@ -1133,6 +1161,15 @@ export default function PlayerPage({
                 <IconEpisodes />
                 <span>{content.kind === "post" ? tr("tv.segments2") : tr("common.episodes")}</span>
               </button>
+              {seasonDetail && (
+                <button data-tv-focus="player:seasons" onClick={() => {
+                  resumeAfterSeasons.current = wanted.current;
+                  if (wanted.current) pause();
+                  setModal("seasons");
+                }}>
+                  <span>{tr("series.seasons")}</span>
+                </button>
+              )}
               <button data-tv-focus="player:options" onClick={() => { setModal("options"); interact(); }}>
                 <IconOptions />
                 <span>{tr("tv.options")}</span>
@@ -1149,6 +1186,17 @@ export default function PlayerPage({
             </div>
           </div>
         </>
+      )}
+      {modal === "seasons" && seasonDetail && (
+        <TvSeasonModal
+          series={series}
+          currentId={content.id}
+          onSeason={changeSeason}
+          onClose={() => {
+            setModal(null);
+            if (resumeAfterSeasons.current && currentSession(session) && !error) play();
+          }}
+        />
       )}
       {modal === "parts" && !blocked && loaded && (
         <TvModal id="player-parts" title={content.kind === "post" ? tr("posts.videoParts") : tr("tv.selectEpisode")} onClose={() => setModal(null)}>
@@ -1238,7 +1286,13 @@ export default function PlayerPage({
       )}
       {modal === "ended" && !blocked && (
         <TvModal id="player-ended" title={nextExists ? tr("tv.episodeEnded") : tr("tv.playbackFinished")} onClose={() => setModal(null)}>
+          {nextSeason && <p>{seasonLabel(nextSeason)}</p>}
           <div data-tv-region="player-ended" className="tv-player-options-row">
+            {nextSeason && (
+              <button data-tv-focus="player:ended-next-season" onClick={() => changeSeason(seasonContent(nextSeason))}>
+                {tr("series.next")}
+              </button>
+            )}
             {nextExists && (
               <button data-tv-focus="player:ended-next" onClick={() => stepPart(1)}>
                 {content.kind === "post" ? tr("tv.nextSegment") : tr("feed.nextEpisode")}

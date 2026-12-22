@@ -1,5 +1,3 @@
-import { Button } from "../../shared/ui/ios/controls";
-import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cover, isMobile } from "../../shared/api/api";
 import { useAccount, useNavigationActions, usePlaybackAudio, usePlaybackChrome, usePreferences, useSourceState, useStickyToast, useToast } from "../../shared/model/store";
@@ -12,7 +10,6 @@ import { computeFeedWindow, useFeedMediaCache } from "./feedCache";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { sourceDisplayName } from "../../shared/model/sourceOrganization";
 import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
-import { PreferenceStorageNotice } from "../../shared/ui/PreferenceStorageNotice";
 import { useFsIdle, useHomeNavIdle } from "./fsIdle";
 import { useMobileHoldGuide } from "./useMobileHoldGuide";
 import { useFeedDetails } from "./useFeedDetails";
@@ -22,7 +19,7 @@ import { useFeedTouchGestures } from "./useFeedTouchGestures";
 import { useFeedActions } from "./useFeedActions";
 import { buildFeedMeta, useFeedMediaLoader } from "./useFeedMediaLoader";
 import { useFeedKeyboard } from "./useFeedKeyboard";
-import FeedItemChrome, { FeedTagGatePending } from "./FeedItemChrome";
+import FeedItemChrome, { FeedEmpty, FeedSkippingBlocked, FeedTagGatePending } from "./FeedItemChrome";
 import { FeedMobileTopTools, FeedPlayerShellChrome } from "./FeedPlayerShellChrome";
 import { tr } from "../../shared/i18n";
 
@@ -108,6 +105,7 @@ export default function Feed({
   const playbackClock = useMemo(() => createPlaybackClock(), []);
   const [duration, setDuration] = useState(0);
   const [vsize, setVsize] = useState({ key: "", scope: "", w: 0, h: 0 });
+  const [endedKey, setEndedKey] = useState("");
   const [paused, setPaused] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
   const [rate, setRate] = useState(1);
@@ -368,11 +366,7 @@ export default function Feed({
     faceMask: prefs.srTestFaceMask,
   }), [prefs.srTestScale, prefs.srTestDetailGain, prefs.srTestPortraitContrast, prefs.srTestDeblock, prefs.srTestGrain, prefs.srTestFaceMask]);
 
-  if (curId && mode === "home" && blocked) {
-    return <div className="absolute inset-0 bg-black flex items-center justify-center" inert={!active || undefined} aria-hidden={!active || undefined}>
-      {active && <Loader className="w-9 h-9 spinner" label={tr("feed.skippingBlockedItem")} />}
-    </div>;
-  }
+  if (curId && mode === "home" && blocked) return <FeedSkippingBlocked active={active} />;
 
   if (curId && filtering && !tagsReady) {
     return <FeedTagGatePending active={active} error={tagErrors[tagKey]} recoveryKey={tagKey} onRetry={() => {
@@ -381,13 +375,7 @@ export default function Feed({
     }} />;
   }
 
-  if (!effectiveVideoIds.length) {
-    return <div className="absolute inset-0 bg-black flex flex-col items-center justify-center gap-3" inert={!active || undefined} aria-hidden={!active || undefined}>
-      <span className="text-[14px] text-white/70">{tr("feed.noPlayableItemsInCurrentList")}</span>
-      <PreferenceStorageNotice className="mx-4 max-w-sm" />
-      {onBack && <Button onClick={onBack} className="min-h-11 rounded-full bg-white/10 px-5 text-white">{tr("common.back")}</Button>}
-    </div>;
-  }
+  if (!effectiveVideoIds.length) return <FeedEmpty active={active} onBack={onBack} />;
 
   const itemSurfaceKey = `${accountScope}:${lineEpoch}:${kind}:${curId}`;
   if (playUrl) surfaceItemKeyRef.current = itemSurfaceKey;
@@ -477,12 +465,12 @@ export default function Feed({
                             setVsize((prev) => (prev.key === key && prev.scope === permissionKey && prev.w === w && prev.h === h ? prev : { key, scope: permissionKey, w, h }));
                             return true;
                           }}
-                          onPlay={() => { if (isCurrentPlayback()) setPaused(false); }}
+                          onPlay={() => { if (isCurrentPlayback()) { setEndedKey(""); setPaused(false); } }}
                           onPlaying={() => { if (isCurrentPlayback()) { setPaused(false); setWaiting(false); setErr(""); setPlayingKey(playKey); markStreamHealthy(); } }}
                           onPause={() => { if (isCurrentPlayback()) setPaused(true); }}
                           onWaiting={() => { if (isCurrentPlayback()) setWaiting(true); }}
                           onSeekWaitResolved={() => { if (playingKey === playKey && isCurrentPlayback()) setWaiting(false); }}
-                          onEnded={() => { if (!isCurrentPlayback()) return; if (nextEpisodeNum !== undefined) pickEp(nextEpisodeNum); }}
+                          onEnded={() => { if (!isCurrentPlayback()) return; if (nextEpisodeNum !== undefined) pickEp(nextEpisodeNum); else if (currentEpisode) setEndedKey(playKey); }}
                           onClearError={() => { if (isCurrentPlayback()) setErr(""); }}
                           onError={(m, nativeErrorCode) => {
                             if (!isCurrentPlayback()) return;
@@ -548,6 +536,10 @@ export default function Feed({
           onScrubbingChange={setDesktopScrubbing} videoFit={videoFit} onVideoFit={value => { setZoom({ s: 1, x: 0, y: 0, g: false }); setVideoFit(value); }}
           playKey={playKey} curId={curId} curEp={curEp}
           kind={kind} meta={meta} liked={liked} collected={collected} likePending={likePending} collectPending={collectPending} onLike={onLike} onFav={onFav} likeCount={likeCount} collectCount={collectCount}
+          seasonContext={allowed && kind === "video" && detail?.id === curId ? {
+            detail, ended: endedKey === playKey, scope: JSON.stringify([activeSource?.id, user?.id]),
+            sourceKey: JSON.stringify([activeSourceRev, accountScope, accountGeneration(), lineEpoch, originEpoch, revision]),
+          } : undefined}
           episodes={episodes} related={related} follows={follows} followPending={followPending}
           post={post} articleHtml={articleHtml} panel={panel} setPanel={setPanel} onSeatedDetailChange={setSeatedDetail}
           scrubbing={scrubbing} scrubPreview={scrubPreview} onBarDown={onBarDown} onBarMove={onBarMove} onBarUp={onBarUp}

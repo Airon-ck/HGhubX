@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import type { Episode, Post, VideoCard } from "../../shared/api/types";
+import { useSeasons } from "../../shared/model/useSeasons";
+import type { SeasonItem } from "../../shared/model/seasonMatch";
+import type { Detail, Episode, Post, VideoCard } from "../../shared/api/types";
 import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { usePreferences, useSourceState, useToast, type PageInput, type Toast } from "../../shared/model/store";
 import { openLinePicker } from "../../shared/model/quickOverlays";
@@ -121,6 +123,7 @@ type Props = {
   collectCount: number;
   episodes: Episode[];
   related: VideoCard[];
+  seasonContext?: { detail: Detail; ended: boolean; scope: string; sourceKey: string };
   follows: number[];
   followPending: boolean;
   post?: Post;
@@ -161,7 +164,7 @@ export function FeedPlayerShellChrome({
   qualityPlan, qualityOptions: rawQualityOptions, activeQuality: rawActiveQuality = null, qualityMode: rawQualityMode, qualityPillLabel: rawQualityPillLabel,
   onSelectQuality, onLineSwitched, quickMenu = null, setQuickMenu,
   onScrubbingChange, videoFit, onVideoFit,
-  playKey, curId, curEp, kind, meta, liked = false, collected = false, likePending = false, collectPending = false, onLike, onFav, likeCount, collectCount, episodes, related,
+  playKey, curId, curEp, seasonContext, kind, meta, liked = false, collected = false, likePending = false, collectPending = false, onLike, onFav, likeCount, collectCount, episodes, related,
   follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrubbing: isScrubbing, scrubPreview, scrub = null, barPct = null, onBarDown, onBarMove, onBarUp,
   pickEp, desktopNext, onNext, lockControls, landscapeVideo = false, enterFs, toggleFull, exitFs,
@@ -316,6 +319,19 @@ export function FeedPlayerShellChrome({
   const fsHeaderRightPadNarrow = 20 + (hasQuality ? 40 : 0) + (!isHidden("mute") ? 36 : 0) + (hasMedia && !isHidden("lockControls") ? 36 : 0) + (pipSupported && !playbackDisabled && !isHidden("pip") ? 36 : 0) + 32;
   const legacyPct = barPct ?? (scrub ? scrub.pct / 100 : null);
   const scrubbing = isScrubbing ?? legacyPct !== null;
+  const ended = !!seasonContext?.ended;
+  const browsing = active && (panel === "episodes" || (duoSeatedActive && seatedTab === "episodes"));
+  const series = useSeasons({
+    detail: seasonContext?.detail, related, scope: seasonContext?.scope ?? "", sourceKey: seasonContext?.sourceKey ?? "",
+    canSearch: capabilities.search,
+    enabled: active && (ended || browsing), browsing,
+  });
+  const switchSeason = (target: SeasonItem) => {
+    if (!active || !seasonContext || target.id === curId || !series.seasons.some(v => v.id === target.id)) return;
+    closePanels();
+    pushPage({ kind: "feed", source: "season", videoIds: [target.id], index: 0, title: target.title });
+  };
+  const seasonPicker = seasonContext ? { model: series, currentId: curId, onPick: switchSeason } : undefined;
   const detailBody = (onClose?: () => void) => (
     <VideoDetailsPanel meta={liveMeta} videoId={curId} episodeCount={episodes.length}
       related={capabilities.detail.related ? related : []} following={follows.includes(meta.authorId)} followPending={followPending}
@@ -326,6 +342,12 @@ export function FeedPlayerShellChrome({
 
   return (
     <>
+      {active && ended && series.next && !panel && !controlsLocked && (
+        <Button className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-s2 px-5 py-3 text-on shadow-lg pointer-events-auto"
+          onClick={() => { if (series.next) switchSeason(series.next); }}>
+          {tr("series.next")} · {series.next.title}
+        </Button>
+      )}
       {/* 桌面控制条 */}
       {isDesktop && !playbackDisabled && (
         <PlayerControls
@@ -594,7 +616,7 @@ export function FeedPlayerShellChrome({
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                   <Suspense fallback={<PanelFallback />}>
                     {panel === "detail" ? detailBody() : panel === "episodes" && kind === "video" && capabilities.detail.episodes ? (
-                      <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                      <EpisodesPanel bare seasonPicker={seasonPicker} videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
                     ) : panel === "comments" && capabilities.detail.comments ? (
                       <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                     ) : panel === "article" && canArticle ? (
@@ -633,7 +655,7 @@ export function FeedPlayerShellChrome({
                       <Suspense fallback={<PanelFallback />}>
                         {visibleDockPanel === "detail" ? detailBody()
                           : visibleDockPanel === "episodes" && capabilities.detail.episodes ? (
-                            <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                            <EpisodesPanel bare seasonPicker={seasonPicker} videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
                           ) : visibleDockPanel === "comments" && capabilities.detail.comments ? (
                             <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                           ) : visibleDockPanel === "article" ? (
@@ -665,7 +687,7 @@ export function FeedPlayerShellChrome({
               onRequestConsumed={clearPanel}
               onTabChange={setSeatedTab}
               renderDetail={() => detailBody()}
-              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={clearPanel} />}
+              renderEpisodes={() => <EpisodesPanel bare seasonPicker={seasonPicker} videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={clearPanel} />}
               renderComments={() => <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={clearPanel} />}
               renderArticle={() => <ArticlePanel bare title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={clearPanel} />}
             />
@@ -757,7 +779,7 @@ export function FeedPlayerShellChrome({
                   <PanelSwipeArea panel={panel} onChange={setPanel} rotated={rotated} allowPullDownClose={!useSideDrawer}>
                     <Suspense fallback={<PanelFallback />}>
                       {panel === "episodes" ? (
-                        <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                        <EpisodesPanel bare seasonPicker={seasonPicker} videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
                       ) : detailBody()}
                     </Suspense>
                   </PanelSwipeArea>
