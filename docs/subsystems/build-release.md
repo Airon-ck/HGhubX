@@ -179,6 +179,7 @@ workflow。它不负责产品功能；签名与产物上传由受保护的 GitHu
 - 版本：源版本（tag 或 `tauri.conf.json` / `tauri.tv.conf.json`）→ `set-version.mjs` 校验 `major.minor.patch`（支持预发布后缀）→
   标准版写四份文件、TV 版（`--target tv`）写 `src-tauri/tauri.tv.conf.json` → 平台构建。`check-version-sync.mjs` 由 `ci.yml` 的 `frontend` job 调用；
   它要求标准版四处版本字符串一致，并检查标准版与 TV 版 Android `versionCode` 与公式推导值一致。
+- 双端同版发布时，在同一提交中分别更新标准版和 TV 版的版本字段与说明，推送指向该提交的 `vX.Y.Z` 和 `tv-vX.Y.Z` 标签。两条发布工作流独立构建，TV 版不抢占 Latest，首次正式发布的群通知串行发送。
 - Android versionCode：版本号解析 → `major*1e6 + minor*1e3 + patch` → 写入
   `bundle.android.versionCode` → APK 签名 → `aapt2` 复核。
 - iOS：`ios init` 生成工程 → 补 plist → 启动 Tauri options server → Xcode release 构建 →
