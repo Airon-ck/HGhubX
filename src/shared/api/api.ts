@@ -185,9 +185,23 @@ function apiDiagnostic(cmd: string, error: ClassifiedApiError) {
   return { cmd, code: error.code, status, networkish: error.networkish, needs_site_access: error.needsSiteAccess === true };
 }
 
+// 跨源搜索不参与当前源的线路重试，但同样不能把错页数据交给列表。
+async function invokeChecked<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const result = await invoke<T>(cmd, args);
+  if (typeof args?.page === "number") {
+    // 专题的分页信息属于 videos 列表，其他接口直接返回分页列表。
+    const list = cmd === "api_topic" ? (result as TopicDetail | null)?.videos : result;
+    const reported = (list as { pagination?: { page?: number | string } } | null)?.pagination?.page;
+    if (reported != null && Number(reported) !== args.page) {
+      throw new Error(tr("common.failedToLoadPleaseRetry"));
+    }
+  }
+  return result;
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const startSourceEpoch = sourceChangeEpoch;
-  const once = () => invoke(cmd, args) as Promise<T>;
+  const once = () => invokeChecked<T>(cmd, args);
   try {
     const r = await once();
     notifyNet({ ok: true, cmd });
@@ -521,7 +535,7 @@ export const api = {
   sourcePostDetail: (sourceId: string, id: number): Promise<Post> =>
     invoke<Post>("source_post_detail", { sourceId, id }),
   sourceSearch: <T = VideoCard>(sourceId: string, q: string, page = 1, size = 20, kind?: "video" | "post"): Promise<Paged<T>> =>
-    invoke<Paged<T>>("source_search", { sourceId, q, page, size, kind: kind ?? null }),
+    invokeChecked<Paged<T>>("source_search", { sourceId, q, page, size, kind: kind ?? null }),
   browserVerifyFocus: () => invoke<void>("browser_verify_focus"),
   browserVerifyCancel: () => invoke<void>("browser_verify_cancel"),
   browserVerifyConfirm: () => invoke<boolean>("browser_verify_confirm"),

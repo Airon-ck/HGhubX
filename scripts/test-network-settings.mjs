@@ -307,8 +307,11 @@ try {
     await page.route("**/*", route => {
       const target = new URL(route.request().url());
       if (target.origin === new URL(origin).origin) return route.continue();
-      // html-security.ts rewrites article <img> to the local media loopback (127.0.0.1:17650/img or hg.localhost/img).
-      const isLocalImgProxy = (target.origin === "http://127.0.0.1:17650" || target.hostname === "hg.localhost") && target.pathname === "/img";
+      // The HTML sanitizer uses the platform's media loopback, including macOS's custom scheme.
+      const isLocalImgProxy = target.pathname === "/img" && (
+        target.origin === "http://127.0.0.1:17650" || target.origin === "http://hg.localhost"
+        || (target.protocol === "hg:" && target.host === "localhost")
+      );
       if (!isLocalImgProxy) report.external.push(route.request().url());
       return route.abort();
     });
