@@ -88,6 +88,7 @@
    `addHistory` 落盘，卸载时再补一次（待续播 seek 未完成时不覆写旧位置）。「我的」页
    [`Profile.tsx`](../../src/features/account/Profile.tsx) 另基于本地缓存与 `store.history` 渲染最近一条未看完视频的一键「继续观看」入口，不发额外网络请求。
 7. `hg:proxy-changed` 触发 `useProxyPlaybackRecovery.retry`，Feed 过期地址刷新与手动「重试」经 `VideoHandle.stash()` 暂存进度、倍速与播放/暂停意图（按可选 `streamKey` 锚定同一逻辑视频/集数，缺省回退 `src`），在同一 `<video>` 元素上重建 HLS/原生媒体连接或无缝切换到新签名 URL；收到 metadata/data 后恢复位置、倍速与播放意图（换 URL 重载时同步还原 `activity.setPlayWanted(resume.playing)`），期间用户显式暂停则保持暂停。
+   同集手动切换高清与标清时，[画质控制](../../src/features/playback/LandscapeGestureHud.tsx)在切换播放地址前调用 `stash("quality_switch", undefined, true)`。旧版双流源通过「优先高清」改变当前流时也执行这一步。新流就绪后，[恢复逻辑](../../src/features/playback/useProxyPlaybackRecovery.ts)仅在播放键相同时恢复时间、倍速和播放或暂停状态。切集、切季时丢弃旧快照。同一 HLS 地址内的档位切换沿用原播放器。
 8. 片尾预热下一集首片（[`nextEpisodePreheat.ts`](../../src/features/playback/nextEpisodePreheat.ts)）：
    标准版 `Feed` 与 TV 版 `PlayerPage` 仅在 `active && !paused && !document.hidden` 且当前活跃 `<video>` 已平稳缓冲（`readyState >= 3` 且前向缓冲 `>= 4s` 或已缓冲至片尾）时触发预热：以 `effectiveEpisodeEnd()`（启用片尾跳过且总时长大于 `skipIntroSecs + skipOutroSecs + 15` 时取 `duration - skipOutroSecs`）为结尾基准，当前集剩余时间进入 `min(20s, effectiveEnd * 0.5)` 窗口且下一集地址未过 `180s` 有效期时预热下一集；下一部视频需同时满足播放进度与前台连续播放时长达到阈值（桌面/Android/HarmonyOS 5 秒、iOS 8 秒，防止快速连滑或历史续播瞬间触发无效清单/密钥/分片拉取与 `ArrayBuffer` 分配），
    按 `episodes[curEpIndex + 1]` 顺序取已预取的下一集播放地址（经 `resolvePreferredStreamUrl` 匹配当前生效画质偏好/手动档位）。针对本地 `/hls`：主清单结合 `parsePreferredQualityHeight(selectedQualityId)` 优先锁定用户所选清晰度档位（未锁定时回退视口分辨率与码率）并同步解析与该变体 `AUDIO` 组匹配的 `#EXT-X-MEDIA:TYPE=AUDIO` 独立音轨子清单，子清单按下一集 `skipIntroSecs` 跳过片头后定位目标分片并并发拉取其有效非 `NONE` `#EXT-X-KEY`、非 `BYTERANGE` `#EXT-X-MAP` 与连续最多 2 个非字节范围分片，将字节提前写入 Rust 侧 `PL_CACHE` / `KEY_CACHE` / `SEG_CACHE`；针对直通 `/seg` 的 MP4：附带 `Range: bytes=0-524287` 与 `&preheat=1` 预热首段 512 KiB 写入 Rust `RANGE_CACHE`（仅请求 `${LOCAL}/hls?` 与 `${LOCAL}/seg?` 本地路由，遵守 `connect-src` CSP，不直连 `127.0.0.1` 回环；预热失败直接返回 `204` 且不落回整包下载）；同 key 在途请求由 `segment.rs` / `media_range.rs` 的 `coalesce` 共享，不额外创建第二个 `<video>` 解码器，按作用域/代次/URL/片头偏移/锁定清晰度去重，并在切集、失活、暂停、切后台（`visibilitychange`）、切线或改代理时通过 `AbortController` 取消在途预热，预热失败静默吞掉不影响当前播放。
@@ -228,7 +229,7 @@
 ```sh
 pnpm build
 pnpm test:playback-lock
-pnpm test:playback --scenarios seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
+pnpm test:playback --scenarios quality,seek,legacy,lifecycle,gesture,proxy,portrait-fit,ios-native,recovery,review,tv
 pnpm test:playback --scenarios fullscreen-identity
 pnpm test:playback --scenarios super-resolution,super-resolution-2x,super-resolution-detail
 node scripts/test-picture-enhancement.mjs

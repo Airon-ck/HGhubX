@@ -159,7 +159,29 @@ async function qualityChecks(page) {
   await expectFit("fill");
   await fit.click();
   await expectFit("contain");
-  return { fit_preserved: true, auto_and_manual: true, position_rate_and_pause_preserved: true, next_episode_respects_locked_quality: true };
+  // 双地址换流必须等新画面就绪，不能只检查按钮或旧媒体的时钟。
+  await loadPlayer(page, false, "&dual-stream=1");
+  const toggle = page.locator(".player-quality-btn[aria-pressed]");
+  await page.mouse.move(400, 350);
+  await page.getByRole("button", { name: "倍速", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "1.5x", exact: true }).click();
+  await page.getByRole("button", { name: "暂停", exact: true }).click();
+  for (const [position, height] of [[30, 480], [54, 180]]) {
+    await video.evaluate((v, t) => { v.currentTime = t; }, position);
+    await page.waitForFunction(t => {
+      const v = document.querySelector("video");
+      return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - t) < 0.3;
+    }, position);
+    await toggle.click();
+    await page.waitForFunction(h => {
+      const v = document.querySelector("video");
+      return v.videoHeight === h && v.readyState >= 2 && !v.seeking;
+    }, height);
+    const state = await video.evaluate(v => ({ time: v.currentTime, paused: v.paused, rate: v.playbackRate }));
+    assert(Math.abs(state.time - position) < 0.5, `dual stream ${height}p: expected ${position}s, got ${state.time}s`);
+    assert.deepEqual([state.paused, state.rate], [true, 1.5]);
+  }
+  return { dual_stream_resume: true, fit_preserved: true, auto_and_manual: true, position_rate_and_pause_preserved: true, next_episode_respects_locked_quality: true };
 }
 async function balanceVolumeChecks(page) {
   // The fixture is seeded with balanceVolume enabled. The first gesture resumes

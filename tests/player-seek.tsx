@@ -123,6 +123,11 @@ api.play = async (id = 991, ep = 1) => {
     const gate = w.__playGates?.[ep] ?? (ep > 1 ? w.__playGate : undefined);
     if (gate) await gate;
   }
+  if (new URLSearchParams(location.search).has("dual-stream")) {
+    return { id, ep_num: ep, title: titleFor(id), duration: 90,
+      video_url: "https://media.fixture.invalid/list.m3u8",
+      video_url_hevc: "https://media.fixture.invalid/high.m3u8" };
+  }
   const resource = qualityTest ? "master.m3u8" : "list.m3u8";
   const url = swipeEpTest || rotationKeepTest
     ? `https://media.fixture.invalid/${resource}?fixtureItem=${id}&ep=${ep}`

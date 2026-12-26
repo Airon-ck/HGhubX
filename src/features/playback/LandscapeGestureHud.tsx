@@ -175,22 +175,25 @@ export function usePlaybackQuality({
   }), [kind, qualities, mainUrl, hevcUrl, hlsLevels, preferHevc, selectedQualityId, failedIds]);
 
   const onPreferHevcChange = useCallback((next: boolean) => {
+    if (plan.mode === "legacy" && next !== (plan.active?.id === LEGACY_HD_QUALITY_ID)) {
+      videoRef.current?.stash("quality_switch", undefined, true);
+    }
     setFailed({ key: "", ids: [] });
     setSelectedQualityId(null);
     setPreferHevc(next);
-  }, [setPreferHevc, setSelectedQualityId]);
+  }, [plan.mode, plan.active?.id, setPreferHevc, setSelectedQualityId, videoRef]);
 
   const onSelectQuality = useCallback((option: ResolvedQualityOption) => {
     setFailed((prev) => (prev.key === scopeKey && prev.ids.includes(option.id)
       ? { key: scopeKey, ids: prev.ids.filter((id) => id !== option.id) }
       : prev));
+    if (option.kind === "stream" && option.url && plan.url && option.url !== plan.url) {
+      videoRef.current?.stash("quality_switch", undefined, true);
+    }
     if (plan.mode === "legacy") {
       setSelectedQualityId(null);
       setPreferHevc(option.id === LEGACY_HD_QUALITY_ID);
     } else if (option.id !== plan.active?.id) {
-      if (option.kind === "stream" && plan.url) {
-        videoRef.current?.stash("quality_switch", undefined, true);
-      }
       setSelectedQualityId(option.id);
     }
     toast(formatQualitySwitchedMessage(option, plan.mode), "ok", "playback-hint");
